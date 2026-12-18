@@ -1,0 +1,9 @@
+[programs.devnet]
+wizard_island = "66EmNgjmUQfFXUcrygHDKehHVfUpGnQXK4fMk7wveFzF"
+
+[programs.localnet]
+wizard_island = "66EmNgjmUQfFXUcrygHDKehHVfUpGnQXK4fMk7wveFzF"
+
+[provider]
+cluster = "devnet"
+wallet = "~/.config/solana/id.json"

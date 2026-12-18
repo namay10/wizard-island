@@ -1,0 +1,22 @@
+[package]
+name = "wizard-island"
+version = "0.1.0"
+edition = "2021"
+[lib]
+crate-type = ["cdylib"]
+name = "wizard_island"
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build"]
+anchor-debug = []
+custom-heap = []
+custom-panic = []
+[dependencies]
+anchor-lang = {version="=1.0.2",features=["init-if-needed"]}
+ephemeral-rollups-sdk = {version="=0.16.2",features=["anchor","vrf","access-control"]}
+game-engine = {path="../../crates/game-engine"}
+borsh = "1.5"

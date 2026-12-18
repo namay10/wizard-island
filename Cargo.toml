@@ -1,0 +1,10 @@
+[workspace]
+members = ["crates/practice","crates/game-engine","programs/wizard-island"]
+resolver = "2"
+
+[profile.release]
+overflow-checks = true
+lto = "fat"
+codegen-units = 1
+opt-level = "z"
+strip = "debuginfo"

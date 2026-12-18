@@ -1,0 +1,1693 @@
+import React, { useEffect, useState, useRef } from "react";
+import { createRoot } from "react-dom/client";
+import { PublicKey, Keypair } from "@solana/web3.js";
+import { PhantomWalletAdapter } from "@solana/wallet-adapter-phantom";
+import { SolflareWalletAdapter } from "@solana/wallet-adapter-solflare";
+import {
+  CircleHelp,
+  Settings2,
+  Orbit,
+  Grid2X2,
+  Compass,
+  Clapperboard,
+  Sparkles,
+  MoonStar,
+  Wallet as WalletIcon,
+  Volume2,
+  VolumeX,
+  Skull,
+  Coins,
+  Gem,
+  Shield,
+  Hourglass,
+  ScanLine,
+  Check,
+  X,
+  LockKeyhole,
+  Users,
+  RotateCcw,
+  Copy,
+  Plus,
+  Minus,
+  Target,
+  Crown,
+  Radio,
+  Eye,
+} from "lucide-react";
+import {
+  Client,
+  active,
+  seats,
+  tiles,
+  intactTiles,
+  rank,
+  moves,
+  NONE,
+  type Wallet,
+} from "../../../packages/sdk/src/index.ts";
+import {
+  base,
+  create,
+  discover,
+  names,
+  nextStep,
+  Practice,
+  prices,
+  readLive,
+  short,
+  tileName,
+  verifyLive,
+  type Live,
+  type Snapshot,
+} from "./model.ts";
+import { Wizard, Sigil } from "./Art.tsx";
+import "@fontsource/cinzel/600.css";
+import "@fontsource/cinzel/700.css";
+import "@fontsource-variable/manrope";
+import "./style.css";
+import { useCamera, preset } from "./Camera.ts";
+import { useSound } from "./Sound.ts";
+import { Guide, Portrait, Settings } from "./Guide.tsx";
+const Island = React.lazy(() => import("./Island.tsx"));
+const defaults = {
+  Graphics: "Auto",
+  Guidance: "Full",
+  Motion: "System",
+  Cinematics: "On",
+};
+function options() {
+  try {
+    return {
+      ...defaults,
+      ...JSON.parse(localStorage.getItem("wi:display") || "{}"),
+    } as typeof defaults;
+  } catch {
+    return defaults;
+  }
+}
+
+const number = (x: number) =>
+  (x / 1e9).toLocaleString("en-US", { maximumFractionDigits: 9 });
+const label = ["Grey", "Red", "Green"];
+const fresh = () => ({
+  pick: [] as number[],
+  bid: 0,
+  radar: false,
+  dest: -1,
+  target: -1,
+  hover: -1,
+});
+const errorText = (e: unknown) =>
+  String(e)
+    .replace(/token=[^ &]+/g, "token=…")
+    .slice(0, 190);
+function Game() {
+  const engine = useRef<Practice | null>(null);
+  const [snap, setSnap] = useState<Snapshot>(),
+    [mode, setMode] = useState<"practice" | "live">("practice");
+  const [live, setLive] = useState<Live>(),
+    [client, setClient] = useState<Client>(),
+    [wallet, setWallet] = useState<Wallet>();
+  const [modal, setModal] = useState(""),
+    [busy, setBusy] = useState(""),
+    [notice, setNotice] = useState(""),
+    [prefs, setPrefs] = useState(options);
+  const [match, setMatch] = useState(location.hash.slice(1)),
+    [list, setList] = useState<PublicKey[]>([]),
+    [identity, setIdentity] = useState(0);
+  const [selection, set] = useState(fresh),
+    [now, clock] = useState(Date.now),
+    [started, start] = useState(false),
+    [revealing, reveal] = useState(false),
+    [receipt, setReceipt] = useState("");
+  const [rendered, setRendered] = useState(false),
+    [failed, setFailed] = useState(false);
+  const [systemMotion, setSystemMotion] = useState(
+    () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+  const reduced =
+    prefs.Motion === "Reduced" || (prefs.Motion === "System" && systemMotion);
+  const flat = failed || prefs.Graphics === "2D";
+  const [checking, showScan] = useState(false);
+  const [celebrating, celebrate] = useState(false);
+  const [opening, open] = useState(true);
+  const [skip, setSkip] = useState(() => {
+    try {
+      return localStorage.getItem("wi:skip") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [result, setResult] = useState("");
+  const [epoch, deal] = useState(0);
+  const [former, setFormer] = useState<Snapshot>();
+  const prev = useRef<Snapshot | undefined>(undefined),
+    last = useRef(0);
+  const practice = mode === "practice";
+  const { pick, bid, radar, dest, target, hover } = selection;
+  const s = snap?.s,
+    seat = snap?.seat ?? 0,
+    done = s?.phase === 3,
+    collapse = s?.phase === 2;
+  const { audio, music, toggleEffects, toggleMusic, sound } =
+    useSound(collapse);
+  const { view, frame, camera, gestures } = useCamera(!modal, () =>
+    set(fresh()),
+  );
+  const alive = !!s && seat >= 0 && active(s.alive, seat),
+    locked = !!snap && seat >= 0 && active(snap.locked, seat);
+  const remaining = snap
+    ? Math.max(0, Math.min(30, Math.ceil((snap.deadline - now) / 1000)))
+    : 30;
+  const clockOn = !practice || started;
+  const valid =
+    alive &&
+    !locked &&
+    !done &&
+    !busy &&
+    !(revealing && practice) &&
+    (!clockOn || remaining > 0);
+  const credits = s?.credits[seat] ?? 0;
+  const legal =
+    collapse && alive
+      ? moves(s!.pos[seat], active(s!.stayed, seat), s!.intact, credits)
+      : [];
+  const next =
+    live && client && wallet && client.key.equals(wallet.publicKey)
+      ? nextStep(client, live)
+      : null;
+  const lastRound = snap?.history.at(-1);
+  const who = (i: number) =>
+    practice
+      ? names[i === 0 ? identity : i === identity ? 0 : i]
+      : live && i < live.v.count
+        ? short(live.v.players[i])
+        : "Open seat";
+  const avatar = (i: number) =>
+    practice ? (i === 0 ? identity : i === identity ? 0 : i) : i;
+
+  function update(key: string, value: string) {
+    if (key === "Music") return toggleMusic();
+    if (key === "Effects") return toggleEffects();
+    if (key === "Graphics") {
+      setFailed(false);
+      if (flat || value === "2D") setRendered(false);
+    }
+    const next = { ...prefs, [key]: value };
+    setPrefs(next);
+    try {
+      localStorage.setItem("wi:display", JSON.stringify(next));
+    } catch {}
+  }
+  useEffect(() => {
+    const m = matchMedia("(prefers-reduced-motion: reduce)");
+    const change = () => setSystemMotion(m.matches);
+    m.addEventListener("change", change);
+    return () => m.removeEventListener("change", change);
+  }, []);
+  useEffect(() => {
+    if (!modal) return;
+    const dialog = document.querySelector<HTMLElement>(".modal")!;
+    const prior = document.activeElement as HTMLElement | null;
+    dialog.focus();
+    function keys(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        e.preventDefault();
+        setModal("");
+      }
+      if (e.key !== "Tab") return;
+      const list = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          "button:not(:disabled),input,select",
+        ),
+      );
+      if (!list.length) return;
+      if (
+        e.shiftKey &&
+        (document.activeElement === list[0] ||
+          document.activeElement === dialog)
+      ) {
+        e.preventDefault();
+        list.at(-1)?.focus();
+      } else if (!e.shiftKey && document.activeElement === list.at(-1)) {
+        e.preventDefault();
+        list[0].focus();
+      }
+    }
+    document.addEventListener("keydown", keys);
+    return () => {
+      document.removeEventListener("keydown", keys);
+      prior?.focus();
+    };
+  }, [modal]);
+  function restartScene() {
+    showScan(false);
+    celebrate(false);
+    setResult("");
+    prev.current = undefined;
+    last.current = 0;
+    setFormer(undefined);
+    reveal(false);
+    setRendered(false);
+    view.current = preset();
+    deal((d) => d + 1);
+  }
+  function announce(text: string) {
+    setNotice(text);
+  }
+  async function task(text: string, fn: () => Promise<unknown>) {
+    if (busy) return;
+    setBusy(text);
+    setNotice("");
+    try {
+      await fn();
+    } catch (e) {
+      announce(errorText(e));
+    } finally {
+      setBusy("");
+    }
+  }
+  useEffect(() => {
+    if (!result) return;
+    const timer = setTimeout(() => setResult(""), 2100);
+    return () => clearTimeout(timer);
+  }, [result, s?.turn]);
+  useEffect(() => {
+    if (!celebrating) return;
+    const timer = setTimeout(() => celebrate(false), reduced ? 800 : 4500);
+    return () => clearTimeout(timer);
+  }, [celebrating]);
+  useEffect(() => {
+    if (!checking) return;
+    const timer = setTimeout(() => showScan(false), reduced ? 1700 : 2900);
+    return () => clearTimeout(timer);
+  }, [checking]);
+  useEffect(() => {
+    if (modal !== "welcome") open(false);
+  }, [modal]);
+  function reset(g: Practice) {
+    engine.current = g;
+    restartScene();
+    last.current = 0;
+    setSnap(g.read());
+    set(fresh());
+    start(false);
+    setModal("");
+    setMode("practice");
+    setClient(undefined);
+    setLive(undefined);
+    setReceipt("");
+    setNotice("");
+    history.replaceState(null, "", location.pathname);
+  }
+  useEffect(() => {
+    Practice.start()
+      .then((g) => {
+        reset(g);
+        if (!match) {
+          if (!skip) {
+            open(true);
+            setModal("welcome");
+          } else open(false);
+        } else {
+          open(false);
+          location.hash = match;
+          setModal("devnet");
+        }
+      })
+      .catch((e) => announce(errorText(e)));
+  }, []);
+  useEffect(() => {
+    const h = setInterval(() => clock(Date.now()), 250);
+    return () => clearInterval(h);
+  }, []);
+  useEffect(() => {
+    if (!notice) return;
+    const id = setTimeout(() => setNotice(""), 6500);
+    return () => clearTimeout(id);
+  }, [notice]);
+  useEffect(() => {
+    const prior = prev.current;
+    prev.current = snap;
+    if (!snap || !prior || snap.history.length !== last.current + 1) {
+      last.current = snap?.history.length ?? 0;
+      reveal(false);
+      set(fresh());
+      return;
+    }
+    last.current = snap.history.length;
+    set(fresh());
+    setFormer(prior);
+    // Never play through missed turns or delay a live decision.
+    const animate =
+      practice || done || !alive || snap.deadline > Date.now() + 6000;
+    if (!animate)
+      setResult(
+        lastRound?.eliminated
+          ? seats
+              .filter((i) => active(lastRound.eliminated, i))
+              .map(who)
+              .join(", ") + " eliminated"
+          : "All survived",
+      );
+    if (done) celebrate(true);
+    reveal(animate);
+    sound(
+      done
+        ? "win"
+        : collapse && prior.s.phase === 1
+          ? "collapse"
+          : lastRound?.red
+            ? "out"
+            : lastRound?.green
+              ? "reward"
+              : "safe",
+    );
+    if (!animate) return;
+    const engineAtStart = engine.current;
+    const timer = setTimeout(
+      () => {
+        reveal(false);
+        if (
+          practice &&
+          engineAtStart &&
+          engineAtStart === engine.current &&
+          !done
+        ) {
+          engineAtStart.deadline = Date.now() + 30000;
+          setSnap(engineAtStart.read());
+          clock(Date.now());
+        }
+      },
+      reduced ? 300 : 1900,
+    );
+    return () => clearTimeout(timer);
+  }, [epoch, snap?.history.length]);
+  useEffect(() => {
+    if (!practice || !engine.current || !s || done || revealing || modal)
+      return;
+    if (!alive || (started && remaining === 0)) {
+      const id = setTimeout(
+        () => {
+          if (engine.current) {
+            setSnap(engine.current.run(3, new Uint8Array()));
+            clock(Date.now());
+          }
+        },
+        alive ? 0 : 1400,
+      );
+      return () => clearTimeout(id);
+    }
+  }, [practice, s?.turn, started, alive, remaining, revealing, modal]);
+  useEffect(() => {
+    if (!practice || !started || !modal || revealing) return;
+    const current = engine.current,
+      at = Date.now();
+    return () => {
+      if (current && current === engine.current) {
+        current.deadline += Date.now() - at;
+        setSnap(current.read());
+        clock(Date.now());
+      }
+    };
+  }, [modal, revealing]);
+  useEffect(() => {
+    if (!client || practice) return;
+    let stop = false;
+    let off: (() => Promise<void>) | undefined;
+    const fetchState = async () => {
+      try {
+        const l = await readLive(client);
+        if (!stop) {
+          setLive(l);
+          setSnap(l.snap);
+          if (l.v.stage === 7) clearInterval(id);
+          if (!off && !l.onBase) {
+            off = await client.subscribe(() => {
+              if (!stop) refresh();
+            });
+            if (stop) void off();
+          }
+        }
+      } catch (e) {
+        if (!stop) announce(errorText(e));
+      }
+    };
+    let running = false;
+    async function refresh() {
+      if (running) return;
+      running = true;
+      try {
+        await fetchState();
+      } finally {
+        running = false;
+      }
+    }
+    void refresh();
+    const id = setInterval(refresh, 3500);
+    return () => {
+      stop = true;
+      clearInterval(id);
+      void off?.();
+    };
+  }, [client, practice]);
+  function begin() {
+    if (!practice && revealing) reveal(false);
+    if (practice && !started && engine.current) {
+      engine.current.deadline = Date.now() + 30000;
+      setSnap(engine.current.read());
+      clock(Date.now());
+      start(true);
+    }
+  }
+  async function connect(kind: string) {
+    const adapter =
+      kind === "Phantom"
+        ? new PhantomWalletAdapter()
+        : new SolflareWalletAdapter();
+    if (adapter.readyState === "NotDetected")
+      throw Error("Install " + kind + " and select Solana devnet to play.");
+    await adapter.connect();
+    if (!adapter.publicKey) throw Error("No wallet address.");
+    const wallet: Wallet = {
+      publicKey: adapter.publicKey,
+      signTransaction: (tx) => adapter.signTransaction(tx),
+      signMessage: (m) => adapter.signMessage(m),
+    };
+    setWallet(wallet);
+    setModal("devnet");
+    (adapter as unknown as { on: (name: string, cb: () => void) => void }).on(
+      "disconnect",
+      () => {
+        setWallet(undefined);
+        setClient(undefined);
+        setLive(undefined);
+        setSnap(undefined);
+        setModal("devnet");
+      },
+    );
+  }
+  function enter(c: Client) {
+    engine.current = null;
+    restartScene();
+    last.current = 0;
+    setClient(c);
+    setMode("live");
+    setReceipt("");
+    setModal("");
+    setSnap(undefined);
+    setLive(undefined);
+    set(fresh());
+    setMatch(String(c.vault));
+    location.hash = String(c.vault);
+  }
+  async function spectate(address: string) {
+    const c = new Client(Keypair.generate(), new PublicKey(address), base);
+    await c.lobby();
+    enter(c);
+  }
+  function room() {
+    setModal("devnet");
+    discover()
+      .then(setList)
+      .catch(() => setList([]));
+  }
+  function region(t: number) {
+    return Math.min(2, Math.floor(t / 5)) * 5 + Math.min(t % 5, 3);
+  }
+  function choose(t: number) {
+    if (!valid || !snap || !s) return;
+    begin();
+    sound(radar ? "scan" : "choose");
+    if (radar) {
+      const origin = region(t);
+      return void task("Scanning", async () => {
+        if (practice) setSnap(engine.current!.run(1, Uint8Array.of(origin)));
+        else {
+          await client!.scan(seat, s.turn, origin);
+          setSnap((await readLive(client!)).snap);
+        }
+        showScan(true);
+        set({ ...selection, radar: false, hover: -1 });
+      });
+    }
+    showScan(false);
+    if (collapse) {
+      if (dest < 0) set({ ...selection, dest: t, target: -1 });
+      else set({ ...selection, target: t });
+    } else if (active(s.intact, t)) {
+      set({
+        ...selection,
+        pick: pick.includes(t) ? pick.filter((x) => x !== t) : [...pick, t],
+      });
+    }
+  }
+  function lock() {
+    if (!valid || !s) return;
+    sound("lock");
+    void task("Locking", async () => {
+      const data = collapse
+        ? [dest, target, ...Array(19).fill(0)]
+        : [...rank(s.intact, pick), bid];
+      if (practice) {
+        setSnap(engine.current!.run(2, Uint8Array.from(data)));
+        clock(Date.now());
+      } else {
+        if (collapse) await client!.cast(seat, s.turn, dest, target);
+        else await client!.land(seat, s.turn, s.intact, bid, pick);
+        setSnap((await readLive(client!)).snap);
+      }
+    });
+  }
+  const holdOnly =
+    collapse &&
+    dest >= 0 &&
+    !legal.some((m) => m.dest === dest && m.target !== NONE);
+  const inRoom = !practice && !snap;
+  const text = done
+    ? "The last wizard standing wins."
+    : inRoom
+      ? "Six seats · 0.01 devnet SOL each"
+      : !alive
+        ? "Spectating the remaining wizards"
+        : locked
+          ? "Your move is sealed"
+          : radar
+            ? "Select a 2 × 2 region to scan"
+            : collapse
+              ? dest < 0
+                ? "Choose where to hover"
+                : "Smash a highlighted block or hold"
+              : pick.length
+                ? "Select extra tiles to rank your fallbacks"
+                : "Choose a tile to place your wizard";
+  const guidance = done
+    ? alive
+      ? "The crown is yours!"
+      : "A fine flight, wizard."
+    : revealing
+      ? lastRound?.red
+        ? "Watch the red wave!"
+        : lastRound?.green
+          ? "An emerald reward!"
+          : "Safe for another round!"
+      : !alive
+        ? "Let’s watch the survivors."
+        : locked
+          ? "Your move is sealed."
+          : radar
+            ? "Pick a 2 × 2 area to scan."
+            : checking && snap?.scan
+              ? snap.scan.found
+                ? "There’s red in that area!"
+                : "No red in this scan."
+              : collapse
+                ? dest < 0
+                  ? "Brooms out! Choose a hover spot."
+                  : holdOnly
+                    ? "Out of range! Hold or move."
+                    : credits
+                      ? "Smash a tile or hold."
+                      : "Choose a tile to smash."
+                : modal === "welcome"
+                  ? "First flight? I’ll guide you."
+                  : !started && practice
+                    ? "Welcome, wizard! Pick your first tile."
+                    : !pick.length
+                      ? "Choose your landing."
+                      : pick.length === 1
+                        ? "Add backups, or lock it in."
+                        : "Ready? Seal your choices.";
+  const counts = done ? [5, 4, 11] : prices(snap?.history ?? []);
+  const spent = snap?.history ?? [];
+  const selected = collapse ? target >= 0 : pick.length > 0;
+  const callToAction = locked
+    ? "Move locked"
+    : !alive
+      ? "Spectating"
+      : collapse
+        ? target === NONE || holdOnly
+          ? "Lock hold"
+          : "Lock smash"
+        : "Lock in";
+  return (
+    <main
+      className={[
+        flat || !rendered ? "flat" : "space",
+        collapse ? "storm" : "",
+        done ? "won" : "",
+        reduced ? "reduced" : "",
+        inRoom ? "room" : "",
+        revealing ? "revealing" : "",
+        practice ? "practice" : "live",
+        "turn" + Math.min(4, s?.turn ?? 1),
+      ].join(" ")}
+    >
+      {celebrating && !reduced && (
+        <div aria-hidden className="fireworks">
+          {[0, 1, 2, 3, 4].map((n) => (
+            <div key={n}>
+              {Array.from({ length: 20 }, (_, i) => (
+                <i key={i} style={{ transform: "rotate(" + 18 * i + "deg)" }} />
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="atmosphere" />
+      <div className="clouds" />
+      {snap && !inRoom && !flat && (
+        <React.Suspense fallback={null}>
+          <Island
+            key={epoch}
+            snap={snap}
+            previous={former}
+            celebrating={celebrating}
+            scanning={checking}
+            pick={pick}
+            dest={dest}
+            target={target}
+            radar={radar}
+            hover={hover}
+            legal={legal.flatMap((m) =>
+              dest < 0 ? [m.dest] : m.dest === dest ? [m.target] : [],
+            )}
+            order={seats.map(avatar)}
+            revealing={revealing}
+            reduced={reduced}
+            quality={prefs.Graphics}
+            cinematic={prefs.Cinematics === "On" && practice}
+            view={view}
+            frame={frame}
+            ready={() => setRendered(true)}
+            fail={() => {
+              setFailed(true);
+              announce("3D unavailable · Using the 2D board");
+            }}
+          />
+        </React.Suspense>
+      )}
+
+      <header>
+        <button className="brand" onClick={() => setModal("rules")}>
+          <MoonStar />
+          Wizard Island
+        </button>
+        <nav>
+          <button
+            className={practice ? "active" : ""}
+            onClick={() => setModal("practice")}
+          >
+            Practice
+          </button>
+          <button className={!practice ? "active" : ""} onClick={room}>
+            Devnet
+          </button>
+        </nav>
+        <div className="actions">
+          <button
+            aria-label="Sound"
+            aria-pressed={audio}
+            className="icon sound"
+            onClick={toggleEffects}
+          >
+            {audio ? <Volume2 /> : <VolumeX />}
+          </button>
+          <button
+            className="icon"
+            aria-label="Settings"
+            onClick={() => setModal("settings")}
+          >
+            <Settings2 />
+          </button>
+          <button
+            className="wallet"
+            aria-label={wallet ? short(wallet.publicKey) : "Wallet"}
+            onClick={room}
+          >
+            <WalletIcon />
+            {wallet ? short(wallet.publicKey) : "Wallet"}
+          </button>
+        </div>
+      </header>
+      <div className="playarea">
+        <section className="intro">
+          <span>✦</span>
+          {!done && !inRoom && (
+            <>
+              Round {revealing && former ? former.s.turn : (s?.turn ?? 1)}
+              <i />{" "}
+            </>
+          )}
+          {collapse
+            ? "Collapse"
+            : done
+              ? "Victory"
+              : inRoom
+                ? "Match lobby"
+                : "Landing"}
+          {!done && !inRoom && (
+            <b className={clockOn && remaining <= 8 ? "urgent" : ""}>
+              {clockOn && (!revealing || !practice) ? remaining : 30}s
+            </b>
+          )}
+        </section>
+        <aside className="pool" aria-label="Spell pool placeholder">
+          <strong>Spell pool</strong>
+          <div>
+            <i />
+            <i />
+            <i />
+          </div>
+        </aside>
+        {snap && !inRoom && (
+          <>
+            <Guide
+              key={modal === "welcome" ? "welcome" : "play"}
+              mode={prefs.Guidance}
+              help={() => setModal("rules")}
+              essential={collapse || radar || !started || done}
+              expression={
+                (done && alive) ||
+                (revealing && lastRound?.green && !lastRound.red)
+                  ? 1
+                  : done || !alive || (revealing && lastRound?.red)
+                    ? 2
+                    : checking || radar || locked
+                      ? 3
+                      : 0
+              }
+              message={guidance}
+            />
+            {!flat && rendered && (
+              <div className="camera">
+                {[Orbit, Grid2X2, Clapperboard, Compass].map((Icon, j) => (
+                  <button
+                    key={j}
+                    title={
+                      [
+                        "Adventure (1)",
+                        "Tactical (2)",
+                        "Cinematic (3)",
+                        "Reset (R)",
+                      ][j]
+                    }
+                    aria-label={
+                      ["Adventure", "Tactical", "Cinematic", "Reset camera"][j]
+                    }
+                    onClick={() => camera(j + 1)}
+                  >
+                    <Icon />
+                  </button>
+                ))}
+              </div>
+            )}
+            {!opening && !done && !revealing && !result && (
+              <div
+                className="roundBanner"
+                key={epoch + "-" + s?.turn}
+                role="status"
+              >
+                {intactTiles(s!.alive).length === 2
+                  ? "The Last Duel"
+                  : collapse
+                    ? "Island collapse"
+                    : "Round " + s?.turn}
+                <small>
+                  {intactTiles(s!.intact).length} tiles ·{" "}
+                  {intactTiles(s!.alive).length} wizards
+                </small>
+              </div>
+            )}
+            {checking && snap.scan && (
+              <div role="status" className="scanResult">
+                <ScanLine /> {tileName(snap.scan.origin)}–
+                {tileName(snap.scan.origin + 6)} ·{" "}
+                {snap.scan.found ? "Red detected" : "No red found"}
+              </div>
+            )}
+            {result && (
+              <div role="status" className="result">
+                {result}
+              </div>
+            )}
+            {revealing && lastRound && (
+              <div className="result" role="status">
+                {lastRound.eliminated
+                  ? seats
+                      .filter((i) => active(lastRound.eliminated, i))
+                      .map(who)
+                      .join(", ") + " eliminated"
+                  : lastRound.green
+                    ? "Emerald reward"
+                    : "All survived"}
+              </div>
+            )}
+          </>
+        )}
+        <div className="stage">
+          <aside className="panel roster">
+            <div className="panelHead">
+              <div>
+                <Users />
+                Wizards
+              </div>
+              <small>
+                {inRoom
+                  ? (live?.v.count ?? 0)
+                  : s
+                    ? intactTiles(s.alive).length
+                    : 6}
+                /6
+              </small>
+            </div>
+            {seats.map((i) => (
+              <button
+                key={i}
+                aria-label={
+                  who(i) +
+                  (i === seat ? " (you)" : "") +
+                  (s && !active(s.alive, i) ? " eliminated" : "")
+                }
+                className={
+                  "member " +
+                  (i === seat ? "me " : "") +
+                  (s && !active(s.alive, i) ? "out" : "")
+                }
+                onClick={() => {
+                  if (practice && i === 0 && !started) setModal("practice");
+                  else setModal("roster");
+                }}
+              >
+                <div className="portrait">
+                  {" "}
+                  <Portrait index={avatar(i)} />
+                </div>
+                <div className="memberInfo">
+                  <strong>
+                    {who(i)}
+                    {i === seat && <em>You</em>}
+                  </strong>
+                  <span className="pips">
+                    {s && !active(s.alive, i)
+                      ? "Eliminated"
+                      : [0, 1, 2].map((p) => (
+                          <i
+                            className={p < (s?.credits[i] ?? 3) ? "on" : ""}
+                            key={p}
+                          />
+                        ))}
+                  </span>
+                </div>
+                {s && s.phase === 3 && active(s.alive, i) ? (
+                  <Crown />
+                ) : snap && active(snap.locked, i) ? (
+                  <Check />
+                ) : s && !active(s.alive, i) ? (
+                  <Skull />
+                ) : null}
+              </button>
+            ))}
+            <div className="pot" title="Carried pot">
+              <Coins />
+              <div>
+                <small>Carried pot</small>
+                <strong>{number(s?.pot ?? 0)} SOL</strong>
+              </div>
+            </div>
+          </aside>
+          <section className="center">
+            {inRoom ? (
+              <section className="panel waiting">
+                <Radio />
+                <h2>
+                  {live
+                    ? [
+                        "Gather your party",
+                        "Roster locked",
+                        "Awaiting randomness",
+                        "Preparing the island",
+                        "Private setup",
+                        "Setup cancelled",
+                        "Settlement",
+                        "Match closed",
+                      ][live.v.stage]
+                    : "Opening match…"}
+                </h2>
+                <p>
+                  Share the match link with the other players. Anyone can
+                  advance setup or run the keeper.
+                </p>
+                <button
+                  className="secondary"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(location.href);
+                    announce("Match link copied");
+                  }}
+                >
+                  <Copy />
+                  Copy match link
+                </button>
+                <p>
+                  {live?.g.opened === 127 &&
+                    "Private seeds received • " +
+                      intactTiles(live.g.received).length +
+                      " / 6"}
+                </p>
+                {next && (
+                  <button
+                    className="gold"
+                    disabled={!!busy}
+                    onClick={() => task(next[0], next[1])}
+                  >
+                    {next[0]}
+                  </button>
+                )}
+              </section>
+            ) : (
+              <>
+                <div
+                  className="gridFrame"
+                  ref={frame}
+                  {...(rendered && !flat ? gestures : {})}
+                >
+                  {"ABCDE1234".split("").map((k) => (
+                    <span aria-hidden key={k} className="axis">
+                      {k}
+                    </span>
+                  ))}
+                  <div className="columnLabels">
+                    {"ABCDE".split("").map((c) => (
+                      <span key={c}>{c}</span>
+                    ))}
+                  </div>
+                  <div className="grid">
+                    {tiles.map((t) => {
+                      const open = s ? active(s.intact, t) : true;
+                      const old = spent.find((o) => active(o.spent, t));
+                      const color = snap?.board
+                        ? snap.board[t]
+                        : old
+                          ? active(old.red, t)
+                            ? 1
+                            : active(old.green, t)
+                              ? 2
+                              : 0
+                          : -1;
+                      const order = pick.indexOf(t);
+                      const within =
+                        radar &&
+                        hover >= 0 &&
+                        [0, 1, 5, 6].includes(t - region(hover));
+                      const available =
+                        collapse &&
+                        legal.some((m) =>
+                          dest < 0
+                            ? m.dest === t
+                            : m.dest === dest && m.target === t,
+                        );
+                      const scanned =
+                        checking &&
+                        snap?.scan &&
+                        [0, 1, 5, 6].includes(t - snap.scan.origin);
+                      const highlighted =
+                        order >= 0 || t === dest || t === target || within;
+                      const fresh =
+                        lastRound && active(lastRound.spent, t) && revealing;
+                      const occupants = seats.filter(
+                        (i) =>
+                          s &&
+                          s.pos[i] === t &&
+                          active(s.alive, i) &&
+                          (i !== seat || dest < 0),
+                      );
+                      return (
+                        <button
+                          aria-label={
+                            tileName(t) +
+                            (open ? " intact" : " spent") +
+                            (color >= 0 ? " " + label[color] : "")
+                          }
+                          aria-pressed={highlighted}
+                          key={t}
+                          onFocus={(e) => {
+                            if (e.currentTarget.matches(":focus-visible"))
+                              set((v) => ({ ...v, hover: t }));
+                          }}
+                          onBlur={() => set((v) => ({ ...v, hover: -1 }))}
+                          className={[
+                            "tile",
+                            !open && !done ? "spent" : "",
+                            highlighted ? "chosen" : "",
+                            within ? "region" : "",
+                            scanned ? "scanned" : "",
+                            available ? "legal" : "",
+                            fresh ? "burst" : "",
+                            color >= 0 ? "color" + color : "",
+                            order > 0 ? "fallback" : "",
+                          ].join(" ")}
+                          disabled={
+                            !valid ||
+                            (!radar && (collapse ? !available : !open))
+                          }
+                          onMouseEnter={() => set((v) => ({ ...v, hover: t }))}
+                          onMouseLeave={() => set((v) => ({ ...v, hover: -1 }))}
+                          onClick={() => choose(t)}
+                        >
+                          {t % 5 === 0 && (
+                            <span className="rowLabel">{1 + t / 5}</span>
+                          )}
+                          <span className="marker">
+                            {order > 0 ? (
+                              order + 1
+                            ) : t === target ? (
+                              <Target />
+                            ) : done && color >= 0 ? (
+                              color === 1 ? (
+                                <Skull />
+                              ) : color === 2 ? (
+                                <Gem />
+                              ) : (
+                                <Shield />
+                              )
+                            ) : t === dest ? (
+                              "✧"
+                            ) : order === 0 && locked ? (
+                              <LockKeyhole />
+                            ) : null}
+                          </span>
+                          <div className="stone">
+                            {color === 1 ? (
+                              <Skull />
+                            ) : color === 2 ? (
+                              <Gem />
+                            ) : color === 0 ? (
+                              <Shield />
+                            ) : (
+                              <Sigil />
+                            )}
+                            {order > 0 && <b>{order + 1}</b>}
+                            {t === target && <Target className="aim" />}
+                          </div>
+                          {(order === 0 || t === dest) && (
+                            <div className="token">
+                              <Wizard i={avatar(seat)} />
+                            </div>
+                          )}
+                          {(collapse || done || revealing) &&
+                            !!occupants.length && (
+                              <div className="occupants">
+                                {occupants.map((i) => (
+                                  <Wizard key={i} i={avatar(i)} />
+                                ))}
+                              </div>
+                            )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="legend">
+                  {[0, 1, 2].map((i) => (
+                    <div key={i} className={"tone" + i}>
+                      {i === 0 ? <Skull /> : i === 1 ? <Gem /> : <Shield />}
+                      <b>{counts[i]}</b>
+                      {["Red", "Green", "Grey"][i]}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </section>
+          <aside
+            className={
+              "panel controls " + (done ? "results" : inRoom ? "match" : "bar")
+            }
+          >
+            {!done && !inRoom && (
+              <div className="instruction" aria-live="polite">
+                {revealing && practice
+                  ? "Resolving turn…"
+                  : !radar && alive && !locked && collapse && dest >= 0
+                    ? tileName(dest) +
+                      " → " +
+                      (target === NONE
+                        ? "Hold"
+                        : target < 0
+                          ? holdOnly
+                            ? "Hold or clear to move"
+                            : "Choose a target"
+                          : tileName(target))
+                    : !radar && alive && !locked && pick.length
+                      ? tileName(pick[0]) +
+                        (pick.length === 1
+                          ? " · Add backups or lock in"
+                          : " · Backups " +
+                            pick.slice(1, 4).map(tileName).join(" › ") +
+                            (pick.length > 4 ? " +" + (pick.length - 4) : ""))
+                      : text}
+              </div>
+            )}
+            {done ? (
+              <>
+                <Crown className="crown" />
+                <h2>{who(intactTiles(s!.alive)[0])} wins</h2>
+                <p>
+                  {snap?.history.length} turns ·{" "}
+                  {practice ? "Practice" : "Devnet"}
+                </p>
+                <button
+                  className="secondary"
+                  onClick={() => setModal("roster")}
+                >
+                  View winnings
+                </button>
+                {!practice && live && live.v.stage >= 6 && (
+                  <button
+                    className="secondary"
+                    onClick={() =>
+                      task("Verifying", async () => {
+                        const r = await verifyLive(client!);
+                        setReceipt(
+                          "Verified " +
+                            r.turns +
+                            " turns · " +
+                            r.demoTies +
+                            (r.demoTies === 1 ? " demo tie" : " demo ties"),
+                        );
+                      })
+                    }
+                  >
+                    Verify replay
+                  </button>
+                )}
+                {receipt && <p>{receipt}</p>}
+                <button
+                  className="gold"
+                  onClick={() =>
+                    practice
+                      ? task("Dealing", async () =>
+                          reset(await Practice.start()),
+                        )
+                      : room()
+                  }
+                >
+                  <RotateCcw />
+                  Rematch
+                </button>
+              </>
+            ) : inRoom ? (
+              <>
+                <h2>Match rules</h2>
+                <p>5 reds · 4 greens · 11 greys</p>
+                <p>
+                  One Radar scan, three credits and 30 seconds per turn. The
+                  final distance tie uses the demo rule.
+                </p>
+                <button className="secondary" onClick={() => setModal("rules")}>
+                  How to play
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="panelHead">
+                  <div>
+                    <Hourglass />
+                    Your turn
+                  </div>
+                  <strong
+                    className={clockOn && remaining <= 8 ? "urgent" : "timer"}
+                  >
+                    {clockOn ? remaining : 30}s
+                  </strong>
+                </div>
+                <div className="timebar">
+                  <i
+                    style={{ width: (clockOn ? remaining : 30) / 0.3 + "%" }}
+                  />
+                </div>
+                <button
+                  className={"spell " + (radar ? "casting" : "")}
+                  disabled={!valid || !!snap?.scan}
+                  onClick={() => {
+                    begin();
+                    set({ ...selection, radar: !radar });
+                  }}
+                >
+                  <span>
+                    <ScanLine />
+                  </span>
+                  <div>
+                    <b>Radar</b>
+                    <small>
+                      {snap?.scan
+                        ? "Private clue"
+                        : radar
+                          ? "Cancel scan"
+                          : "Scan 2 × 2"}
+                    </small>
+                  </div>
+                  <em>{snap?.scan ? "0" : "1"}/1</em>
+                </button>
+                {snap?.scan && (
+                  <p className="clue">
+                    <LockKeyhole />
+                    {tileName(snap.scan.origin)}–
+                    {tileName(snap.scan.origin + 6)} · R{snap.scan.turn} ·{" "}
+                    {snap.scan.found ? "Red found" : "No red"}
+                  </p>
+                )}
+                <div className="infoLine">
+                  <span>{collapse ? "Hover" : "Primary tile"}</span>
+                  <strong>
+                    {(collapse ? dest >= 0 : pick.length)
+                      ? tileName(collapse ? dest : pick[0])
+                      : "—"}
+                  </strong>
+                </div>
+                {!collapse ? (
+                  <>
+                    <div className="infoLine">
+                      <span>Fallbacks</span>
+                      <strong className="fallbacks">
+                        {pick.length > 1
+                          ? pick.slice(1).map(tileName).join(" · ")
+                          : "Auto"}
+                      </strong>
+                    </div>
+                    <div className="infoLine bid">
+                      <span>Sealed bid</span>
+                      <div className="counter">
+                        <button
+                          aria-label="Lower bid"
+                          disabled={!valid || bid === 0}
+                          onClick={() => set({ ...selection, bid: bid - 1 })}
+                        >
+                          <Minus />
+                        </button>
+                        <span key={bid}>{bid}</span>
+                        <button
+                          aria-label="Raise bid"
+                          disabled={!valid || bid >= credits}
+                          onClick={() => {
+                            sound();
+                            set({ ...selection, bid: bid + 1 });
+                          }}
+                        >
+                          <Plus />
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="infoLine">
+                      <span>Target</span>
+                      <strong>
+                        {target < 0
+                          ? "—"
+                          : target === NONE
+                            ? "Hold"
+                            : tileName(target)}
+                      </strong>
+                    </div>
+                    <button
+                      className="secondary"
+                      disabled={!valid || dest < 0 || credits < 1}
+                      onClick={() => set({ ...selection, target: NONE })}
+                    >
+                      Hold · 1 credit
+                    </button>
+                  </>
+                )}
+                <button
+                  className="gold"
+                  disabled={!selected || !valid || radar}
+                  onClick={lock}
+                >
+                  <LockKeyhole />
+                  {callToAction}
+                </button>
+                <button
+                  className="tertiary"
+                  disabled={!valid}
+                  onClick={() => set(fresh())}
+                >
+                  <RotateCcw /> Clear
+                </button>
+              </>
+            )}
+            {!inRoom && next && (
+              <button
+                className="secondary next"
+                disabled={!!busy}
+                onClick={() => task(next[0], next[1])}
+              >
+                {next[0]}
+              </button>
+            )}
+            {!practice && alive && !done && client && (
+              <button
+                className="tertiary session"
+                onClick={() =>
+                  task("Session", async () => {
+                    if (client.hasSession) await client.revoke(seat);
+                    else await client.authorize(seat);
+                    announce(
+                      client.hasSession
+                        ? "Session enabled for this match"
+                        : "Session revoked",
+                    );
+                  })
+                }
+              >
+                {client.hasSession ? "Revoke session" : "Enable quick signing"}
+              </button>
+            )}
+          </aside>
+        </div>
+        <footer>
+          <button onClick={() => setModal("rules")}>
+            <CircleHelp />
+            How to play
+          </button>
+          <span>
+            {practice
+              ? "Practice · No SOL at stake"
+              : "Solana devnet · " + (client ? short(client.vault) : "")}
+          </span>
+          <button onClick={() => setModal("history")}>
+            <Eye />
+            Turn history
+          </button>
+        </footer>
+      </div>
+      {(busy || notice) && (
+        <div role="status" className="notice">
+          {busy ? busy + "…" : notice}
+        </div>
+      )}
+      {modal && (
+        <div className="overlay" onClick={() => setModal("")}>
+          <section
+            className={"modal panel " + modal}
+            tabIndex={-1}
+            aria-label={modal}
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              className="icon close"
+              aria-label="Close"
+              onClick={() => setModal("")}
+            >
+              <X />
+            </button>
+            {modal === "settings" && (
+              <Settings
+                settings={{
+                  ...prefs,
+                  Effects: audio ? "On" : "Off",
+                  Music: music ? "On" : "Off",
+                }}
+                update={update}
+              />
+            )}
+            {modal === "welcome" && (
+              <>
+                <div className="seal">
+                  <MoonStar />
+                </div>
+                <small className="overline">Your invitation</small>
+                <h2>Wizard Island</h2>
+                <p>
+                  Six wizards. Twenty tiles.
+                  <br />
+                  Be the last one standing.
+                </p>
+                <div className="lineup">
+                  {seats.map((i) => (
+                    <button
+                      aria-label={"Play as " + names[i]}
+                      key={i}
+                      className={i === identity ? "selected" : ""}
+                      onClick={() => setIdentity(i)}
+                      title={names[i]}
+                    >
+                      <Portrait index={i} />
+                    </button>
+                  ))}
+                </div>
+                <strong className="persona">{names[identity]}</strong>
+                <button
+                  className="gold"
+                  onClick={() => {
+                    setModal("");
+                    sound();
+                  }}
+                >
+                  <Sparkles />
+                  Start practice
+                </button>
+                <button className="secondary" onClick={room}>
+                  Multiplayer · Devnet
+                </button>
+                <button className="tertiary" onClick={() => setModal("rules")}>
+                  How to play
+                </button>
+                <label className="skip">
+                  <input
+                    type="checkbox"
+                    checked={skip}
+                    onChange={(e) => {
+                      setSkip(e.target.checked);
+                      try {
+                        localStorage.setItem(
+                          "wi:skip",
+                          e.target.checked ? "1" : "0",
+                        );
+                      } catch {}
+                    }}
+                  />
+                  Skip invitation next time
+                </label>
+              </>
+            )}
+            {modal === "rules" && (
+              <>
+                <h2>How to play</h2>
+                <p>
+                  Outlast five wizards on one hidden island. Pick a tile, then
+                  rank optional fallbacks. Unranked tiles fill in row order. The
+                  highest bid wins a contested tile and pays the bid. Equal bids
+                  use the match seed.
+                </p>
+                <p>
+                  Red eliminates you. Grey keeps your stake. Green splits the
+                  pot, including stakes lost this turn. Earned winnings survive
+                  elimination.
+                </p>
+                <p>
+                  Use Radar once before locking. It checks intact reds in a 2 ×
+                  2 square. Occupied tiles break forever.
+                </p>
+                <p>
+                  When safe tiles no longer outnumber survivors, hover one step
+                  or stay. Edges wrap. You cannot stay twice. Smash within two
+                  tiles or spend one credit to hold. Each red knocks out a
+                  different nearest wizard. Equal distances use a recorded
+                  seed-based demo rule.
+                </p>
+                <p>
+                  In practice the timer starts with your first selection. Devnet
+                  deadlines run continuously. Missing actions resolve
+                  automatically when a keeper or player advances the turn.
+                </p>
+              </>
+            )}
+            {modal === "practice" && (
+              <>
+                <h2>Choose your wizard</h2>
+                <div className="avatars">
+                  {seats.map((i) => (
+                    <button
+                      className={i === identity ? "active" : ""}
+                      key={i}
+                      onClick={() => setIdentity(i)}
+                    >
+                      <Portrait index={i} />
+                      {names[i]}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  className="gold"
+                  onClick={() =>
+                    task("Dealing", async () => reset(await Practice.start()))
+                  }
+                >
+                  Start new practice
+                </button>
+              </>
+            )}
+            {modal === "roster" && (
+              <>
+                <h2>Wizards</h2>
+                {seats.map((i) => (
+                  <p className="infoLine" key={i}>
+                    {who(i)}
+                    <strong>{number(s?.earned[i] ?? 0)} SOL</strong>
+                  </p>
+                ))}
+                <p>
+                  {practice
+                    ? "Practice balances only."
+                    : "Gross earnings before network fees."}
+                </p>
+              </>
+            )}
+            {modal === "history" && (
+              <>
+                <h2>Turn history</h2>
+                {!spent.length && <p>No tiles have been revealed yet.</p>}
+                {spent.map((r, i) => (
+                  <p key={i}>
+                    <b>Round {i + 1}</b> ·{" "}
+                    {intactTiles(r.spent)
+                      .map(
+                        (t) =>
+                          tileName(t) +
+                          " " +
+                          (active(r.red, t)
+                            ? "red"
+                            : active(r.green, t)
+                              ? "green"
+                              : "grey"),
+                      )
+                      .join(", ")}
+                    <br />
+                    {r.eliminated
+                      ? "Out · " +
+                        seats
+                          .filter((j) => active(r.eliminated, j))
+                          .map(who)
+                          .join(", ")
+                      : "All survived"}
+                    {r.tied ? " · Demo tie" : ""}
+                  </p>
+                ))}
+              </>
+            )}
+            {modal === "devnet" && (
+              <>
+                <h2>Solana devnet</h2>
+                <p>
+                  Six wallets stake 0.01 devnet SOL each. Network fees and match
+                  rent are separate. Keep this browser available until your
+                  private seed is submitted.
+                </p>
+                {!wallet ? (
+                  <>
+                    <button
+                      className="gold"
+                      onClick={() =>
+                        task("Connecting", () => connect("Phantom"))
+                      }
+                    >
+                      Connect Phantom
+                    </button>
+                    <button
+                      className="secondary"
+                      onClick={() =>
+                        task("Connecting", () => connect("Solflare"))
+                      }
+                    >
+                      Connect Solflare
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p>Connected · {short(wallet.publicKey)}</p>
+                    <button
+                      className="gold"
+                      disabled={!!busy}
+                      onClick={() =>
+                        task("Creating", async () =>
+                          enter(await create(wallet)),
+                        )
+                      }
+                    >
+                      Create a match
+                    </button>
+                    <input
+                      placeholder="Match address"
+                      value={match}
+                      onChange={(e) => setMatch(e.target.value.trim())}
+                    />
+                    <button
+                      className="secondary"
+                      disabled={!match || !!busy}
+                      onClick={() =>
+                        task("Opening", async () => {
+                          const c = new Client(
+                            wallet,
+                            new PublicKey(match),
+                            base,
+                          );
+                          await c.lobby();
+                          enter(c);
+                        })
+                      }
+                    >
+                      Open match
+                    </button>
+                    {list.map((id) => (
+                      <button
+                        className="secondary"
+                        key={String(id)}
+                        onClick={() => enter(new Client(wallet, id, base))}
+                      >
+                        Lobby · {short(id)}
+                      </button>
+                    ))}
+                  </>
+                )}
+                {!wallet && (
+                  <input
+                    aria-label="Spectator match address"
+                    placeholder="Match address to watch"
+                    value={match}
+                    onChange={(e) => setMatch(e.target.value.trim())}
+                  />
+                )}
+                <button
+                  className="secondary"
+                  disabled={!!busy}
+                  onClick={() =>
+                    task("Opening spectator view", () =>
+                      spectate(
+                        match || "8iutWQPiF6fcyhZHSPQFskJc3fzbFPnrsC2HGjk7AUW7",
+                      ),
+                    )
+                  }
+                >
+                  <Eye />
+                  {match ? "Watch match" : "View a completed match"}
+                </button>
+                <button
+                  className="tertiary"
+                  onClick={() => setModal("practice")}
+                >
+                  Play a free practice match
+                </button>
+              </>
+            )}
+          </section>
+        </div>
+      )}
+    </main>
+  );
+}
+createRoot(document.getElementById("root")!).render(<Game />);

@@ -1,0 +1,404 @@
+import {
+  Client,
+  PROGRAM,
+  DEVNET,
+  NONE,
+  deriveVault,
+  send,
+  account,
+  pda,
+  slotOf,
+  moves,
+  active,
+  intactTiles,
+  state,
+  seats,
+  sleep,
+  rank,
+} from "../../../packages/sdk/src/index.ts";
+import { verify } from "../../../packages/verifier/src/index.ts";
+import { signer, step } from "../../keeper/src/index.ts";
+import {
+  Keypair,
+  PublicKey,
+  Connection,
+  SystemProgram,
+  SendTransactionError,
+} from "@solana/web3.js";
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+
+const base = new Connection(DEVNET, "confirmed"),
+  dir = process.env.WIZARD_DIR ?? ".wallets";
+function save(path: string, data: string | Buffer) {
+  writeFileSync(path, data, { mode: 0o600, flag: "wx" });
+}
+function localKey(i: number) {
+  const file = dir + "/seat-" + i + ".json";
+  if (!existsSync(file))
+    save(file, JSON.stringify([...Keypair.generate().secretKey]));
+  return signer(file);
+}
+function secret(c: Client) {
+  const file = dir + "/" + c.vault + "-" + c.key + ".bin";
+  if (!existsSync(file)) save(file, randomBytes(32));
+  return readFileSync(file);
+}
+async function create(wallet: Keypair) {
+  const nonce = randomBytes(8).readBigUInt64LE();
+  const c = new Client(wallet, deriveVault(wallet.publicKey, nonce), base);
+  if (!(await base.getAccountInfo(pda("config"))))
+    console.log("Config", await c.l1("initialize_config"));
+  console.log("Match", String(c.vault), await c.l1("create_match", { nonce }));
+  return c;
+}
+async function until<T>(
+  read: () => Promise<T>,
+  accept: (v: T) => boolean,
+  ms = 45000,
+): Promise<T> {
+  const end = Date.now() + ms;
+  let last = "predicate unsatisfied";
+  do {
+    try {
+      const value = await read();
+      if (accept(value)) return value;
+    } catch (e) {
+      last = String(e);
+    }
+    await sleep(800);
+  } while (Date.now() < end);
+  throw Error("Timed out — " + last);
+}
+async function privacy(cs: Client[]) {
+  const owner = cs[0],
+    other = await cs[1].er(),
+    board = slotOf(owner.vault, 6),
+    pocket = slotOf(owner.vault, 0);
+  const own = await account(await owner.er(), pocket, "Pocket");
+  if (!own) throw Error("Missing owner access");
+  const reads = await Promise.all([
+    other.getAccountInfo(board),
+    other.getAccountInfo(pocket),
+    base.getAccountInfo(board),
+    base.getAccountInfo(pocket),
+  ]);
+  if (reads.some((r) => r?.data.length))
+    throw Error("Privacy gate failed — unexpected readable account");
+  console.log("Private account checks passed");
+}
+async function traceCheck(c: Client, sig: string, payload: Buffer) {
+  const conn = await c.er(),
+    t = await conn.getTransaction(sig, {
+      commitment: "confirmed",
+      maxSupportedTransactionVersion: 0,
+    });
+  if (!t) {
+    console.log("Peer cannot retrieve this transaction");
+    return;
+  }
+  const leaked = JSON.stringify(t);
+  const bs58 = (await import("@coral-xyz/anchor")).utils.bytes.bs58;
+  const message = t.transaction.message as any;
+  const bytes = (message.compiledInstructions ?? []).map((x: any) =>
+    Buffer.from(x.data),
+  );
+  if (
+    bytes.some((b: Buffer) => b.includes(payload)) ||
+    [
+      payload.toString("hex"),
+      payload.toString("base64"),
+      bs58.encode(payload),
+    ].some((x) => leaked.includes(x))
+  )
+    throw Error("Privacy gate failed — peer can read instruction");
+}
+// Exercise simultaneous waves and ties using only public legal previews.
+// Each bot tries to meet the others in the same airspace and break a distinct tile.
+function groupMoves(s: ReturnType<typeof state>) {
+  const live = seats.filter((i) => active(s.alive, i));
+  const options = live.map((i) =>
+    moves(s.pos[i], active(s.stayed, i), s.intact, 0),
+  );
+  const chosen = new Map<number, { dest: number; target: number }>(),
+    targets = new Set<number>();
+  const dest = Array.from({ length: 20 }, (_, i) => i).sort(
+    (a, b) =>
+      options.filter((list) => list.some((m) => m.dest === b)).length -
+      options.filter((list) => list.some((m) => m.dest === a)).length,
+  )[0];
+  live.forEach((i, j) => {
+    const list = options[j];
+    // Cover the largest possible number of intact tiles, including a rival's location.
+    const prior = [...targets];
+    const pick =
+      list.find((m) => prior.includes(m.dest) && !targets.has(m.target)) ??
+      list.find((m) => m.dest === dest && !targets.has(m.target)) ??
+      list.find((m) => !targets.has(m.target)) ??
+      list.find((m) => m.dest === dest) ??
+      list[0];
+    chosen.set(i, pick);
+    targets.add(pick.target);
+  });
+  return chosen;
+}
+async function demo(previous?: string, refund = false) {
+  const sponsor = signer(),
+    wallets = seats.map(localKey);
+  const c = previous
+    ? new Client(sponsor, new PublicKey(previous), base)
+    : await create(sponsor);
+  writeFileSync(dir + "/latest", String(c.vault), { mode: 0o600 });
+  const cs = wallets.map((w) => new Client(w, c.vault, base));
+  let v = await c.lobby();
+  if (
+    v.stage < 4 &&
+    !(v.stage === 0 && v.count === 6) &&
+    Number(v.deadline) * 1000 <= Date.now()
+  ) {
+    console.log("Cancel expired setup", await c.l1("cancel_match"));
+    v = await c.lobby();
+  }
+  if (v.stage === 0) {
+    const balances = await base.getMultipleAccountsInfo(cs.map((x) => x.key));
+    const funding = cs.flatMap((x, i) =>
+      (balances[i]?.lamports ?? 0) < 11_000_000
+        ? [
+            SystemProgram.transfer({
+              fromPubkey: c.key,
+              toPubkey: x.key,
+              lamports: 12_000_000 - (balances[i]?.lamports ?? 0),
+            }),
+          ]
+        : [],
+    );
+    if (funding.length)
+      console.log("Funding", await send(base, sponsor, ...funding));
+    for (const [i, x] of cs.entries())
+      if (!v.players.some((p: PublicKey) => p.equals(x.key)))
+        console.log("Deposit", i, await x.join(secret(x)));
+    console.log("Lock", await c.l1("lock_roster"));
+    v = await c.lobby();
+  }
+  if (v.stage === 1) {
+    console.log("Request VRF", await c.l1("request_randomness"));
+    v = await c.lobby();
+  }
+  if (v.stage === 2)
+    v = await until(
+      () => c.lobby(),
+      (v) => v.stage === 3,
+      110000,
+    );
+  if (v.stage === 3) {
+    console.log("Callback", Buffer.from(v.vrf).toString("hex"));
+    console.log("Delegate", await c.l1("delegate_match"));
+    v = await c.lobby();
+  }
+  const er = cs[0];
+  if (
+    v.stage === 4 &&
+    !(await base.getAccountInfo(c.arena))?.owner.equals(PROGRAM)
+  ) {
+    await Promise.all(cs.map((x) => x.er()));
+    let g = await until(
+      () => er.game(),
+      (g) => g.deadline.toNumber() > 0,
+    );
+    if (g.phase === 0 && Number(g.deadline) * 1000 > Date.now() && !refund) {
+      for (let index = 0; index <= 6; index++)
+        if (!active(g.opened, index))
+          console.log(
+            "Permission",
+            index,
+            await er.play("open_private", { index }),
+          );
+      await privacy(cs);
+      for (const [i, x] of cs.entries())
+        if (!active(g.received, i)) {
+          const sig = await x.reveal(secret(x));
+          console.log("Secret accepted", i, sig);
+          if (i === 0) await traceCheck(cs[1], sig, secret(x));
+        }
+      if (process.env.SESSION_TEST)
+        console.log("Authorized", await er.authorize(0));
+      console.log("Board", await er.play("initialize_board"));
+      g = await er.game();
+    } else if (g.phase === 0) {
+      await sleep(Math.max(0, Number(g.deadline) * 1000 - Date.now() + 1800));
+      console.log("Abort", await er.play("abort_setup"));
+      g = await er.game();
+    }
+    while (g.phase === 1 || g.phase === 2) {
+      const s = state(g.state),
+        turn = s.turn;
+      console.log(
+        "Turn",
+        turn,
+        s.phase === 1 ? "landing" : "collapse",
+        s.alive,
+        s.credits,
+      );
+      if (Date.now() < Number(g.deadline) * 1000 - 2000) {
+        if (turn === 1 && !active(g.locked, 0) && !process.env.RADAR_BOTS) {
+          const own = await er.resume();
+          if (!own.radar) {
+            const sig = await er.scan(0, turn, 0);
+            console.log("Radar", sig);
+            await privacy(cs);
+          }
+        }
+        const live = seats.filter(
+          (i) => active(s.alive, i) && !active(g.locked, i),
+        );
+        await Promise.all(
+          live.map(async (i) => {
+            if (process.env.OFFLINE_SEAT === String(i) && turn === 1) return;
+            const x = cs[i],
+              legal = intactTiles(s.intact);
+            if (s.phase === 1) {
+              let pin = turn === 1 ? 0 : legal[(turn + i) % legal.length];
+              if (turn === 1 && process.env.RADAR_BOTS) {
+                const origin = [0, 2, 10, 12, 3, 13][i];
+                if (!(await x.resume()).radar) await x.scan(i, turn, origin);
+                const clue = (await x.resume()).radar!;
+                pin = clue.found ? [4, 9, 14, 19, 5, 15][i] : origin;
+              }
+              const sig = await x.land(
+                i,
+                turn,
+                s.intact,
+                Math.min(i % 4, s.credits[i]),
+                [pin],
+              );
+              if (turn === 1 && i === 0) {
+                await traceCheck(
+                  cs[1],
+                  sig,
+                  Buffer.from(rank(s.intact, [pin])),
+                );
+                await privacy(cs);
+              }
+            } else {
+              const options = moves(s.pos[i], active(s.stayed, i), s.intact, 0);
+              const a = process.env.GROUP_BOTS
+                ? groupMoves(s).get(i)!
+                : options[(i + turn) % options.length];
+              await x.cast(i, turn, a.dest, a.target);
+            }
+          }),
+        );
+      }
+      const locked = (await er.game()).locked;
+      if (locked !== s.alive)
+        await sleep(Math.max(0, Number(g.deadline) * 1000 - Date.now() + 1600));
+      console.log(
+        "Resolved",
+        await er.play(locked === s.alive ? "resolve_turn" : "resolve_timeout", {
+          turn,
+        }),
+      );
+      g = await er.game();
+    }
+    if (g.phase === 3) console.log("Disclosed", await er.play("finish_match"));
+    console.log("Return", await er.play("commit_result"));
+    await until(
+      () => c.game(true),
+      (g) => [4, 5].includes(g.phase),
+      90000,
+    );
+  }
+  v = await c.lobby();
+  if (v.stage === 4) {
+    console.log("Reconcile", await step(c));
+    v = await c.lobby();
+  }
+  if (v.stage === 5 || v.stage === 6) {
+    if (v.stage === 6) console.log(await verify(base, c.vault));
+    for (const [i, x] of cs.entries())
+      if (!active(v.claimed, i) && v.players[i].equals(x.key)) {
+        const before = await base.getBalance(x.key);
+        const sig = await x.l1(
+          v.stage === 5 ? "claim_refund" : "claim_winnings",
+        );
+        const after = await base.getBalance(x.key);
+        console.log("Claim", i, Number(v.due[i]), "net", after - before, sig);
+      }
+    console.log("Close", await c.l1("close_match"));
+  }
+  if ((await c.game(true)).phase === 4)
+    console.log(await verify(base, c.vault));
+}
+function tile(input: string) {
+  const match = /^([a-e])([1-4])$/i.exec(input);
+  if (match)
+    return (Number(match[2]) - 1) * 5 + "ABCDE".indexOf(match[1].toUpperCase());
+  if (!/^(?:[0-9]|1[0-9])$/.test(input))
+    throw Error("Use a coordinate A1 to E4 or an integer 0 to 19");
+  return Number(input);
+}
+async function main() {
+  const [cmd, id, ...args] = process.argv.slice(2);
+  if (!cmd || cmd === "help") {
+    console.log(
+      "demo [PDA] | refund-demo [PDA] | create | join | reveal | status | scan TILE | land BID TILE... | cast DEST TILE|hold | tick | claim | refund | verify. Supply match PDA immediately after each player command.",
+    );
+    return;
+  }
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (
+    (await base.getGenesisHash()) !==
+    "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG"
+  )
+    throw Error("Devnet required");
+  if (cmd === "demo" || cmd === "refund-demo")
+    return demo(id, cmd === "refund-demo");
+  if (cmd === "create") {
+    await create(signer());
+    return;
+  }
+  const vault = new PublicKey(id);
+  if (cmd === "verify") return console.log(await verify(base, vault));
+  const c = new Client(signer(), vault, base);
+  if (cmd === "join") return console.log(await c.join(secret(c)));
+  if (cmd === "reveal") return console.log(await c.reveal(secret(c)));
+  if (cmd === "tick") return console.log(await step(c));
+  if (cmd === "claim" || cmd === "refund")
+    return console.log(
+      await c.l1(cmd === "claim" ? "claim_winnings" : "claim_refund"),
+    );
+  const r = await c.resume();
+  if (cmd === "status") return console.log(r);
+  if (cmd === "scan")
+    return console.log(
+      await c.scan(r.seat, r.turn, tile(args[0])),
+      (await c.resume()).radar,
+    );
+  if (cmd === "land" && (!/^[0-3]$/.test(args[0]) || !args[1]))
+    throw Error("Supply a bid from 0 to 3 and a primary tile");
+  if (cmd === "land" && r.state)
+    return console.log(
+      await c.land(
+        r.seat,
+        r.turn,
+        r.state.intact,
+        +args[0],
+        args.slice(1).map(tile),
+      ),
+    );
+  if (cmd === "cast")
+    return console.log(
+      await c.cast(
+        r.seat,
+        r.turn,
+        tile(args[0]),
+        args[1] === "hold" ? NONE : tile(args[1]),
+      ),
+    );
+  throw Error("Unknown command or unavailable phase");
+}
+main().catch((e) => {
+  console.error(String(e).replace(/token=[^ &]+/g, "token=…"));
+  if (e instanceof SendTransactionError) console.error(e.logs?.slice(-12));
+  process.exitCode = 1;
+});

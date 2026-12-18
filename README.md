@@ -1,0 +1,117 @@
+# Wizard Island
+
+A six-player strategy game on a persistent 5 × 4 island. The same Rust engine runs in the Solana program, automated simulations and browser practice. A separate TypeScript verifier replays the settled account data.
+
+**Devnet only.** The last-distance tie rule is a recorded demo policy. No production network or mainnet ruleset is supported. Use test wallets and devnet SOL only.
+
+## Play
+
+Run these commands in `wizard-island/`. The workspace uses pnpm 11.25.0 and was tested with Node 25.5.0. For the browser alone, the compiled practice engine and the client IDL are checked in.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm web
+```
+
+Open the printed local address. Practice deals a fresh island against five bots. The first selection starts the clock. Select a tile, rank any backups, bid and lock. To try an existing on-chain result without a wallet, choose **Devnet**, **View a completed match**, then **Verify replay**.
+
+### Desktop controls
+
+The invitation opens Practice or Devnet. Pick a wizard portrait and choose **Start practice**. The spell pool is reserved for future abilities. Radar remains available once per match.
+
+- Drag to orbit, scroll to zoom, and right-drag or Shift-drag to pan.
+- Press **1** for Adventure, **2** for Tactical, **3** for Cinematic and **R** to reset.
+- Use Tab and Enter to select tiles. Escape closes a dialog or clears your selection.
+- Open Settings for graphics quality, 2D mode, Lyra’s guidance, motion and sound. Music and effects are off by default.
+
+[Compare the original and current builds](../prepdocs/wizard-island-design/index.html) or see the [design changelog](../prepdocs/wizard-island-design/DESIGN-CHANGELOG.md). Desktop and laptop layouts target 1280 × 720 and larger. Mobile is deferred.
+
+### Devnet
+
+For a live game, connect Phantom or Solflare set to devnet. Create a match, copy the match link and join with six different wallets. The creator can play or organize. Each player joins separately. Creating a match pays account rent. Joining deposits 0.01 devnet SOL. Keep the same browser through private setup because the committed secret is stored locally. Quick signing creates a temporary, revocable key for this match. The wallet still signs the secret, session authorization and claims.
+
+Run a keeper for convenient live play. The match address is the Vault PDA printed by the CLI or included after the hash in the match link. In the absence of a keeper the wallet UI offers the next permissionless transition.
+
+```sh
+pnpm keeper <match-address>
+```
+
+## Run six wallets from the CLI
+
+The default sponsor is `~/.config/solana/id.json`. Override it with `WIZARD_WALLET`. Use a funded devnet test keypair. The sponsor pays account rent, setup costs and transaction fees and funds the test seats. The six separate keypairs in `.wallets/` each sign their own deposit, private actions and claim. The fee payer can spend devnet SOL. The command checks the cluster genesis hash before sending.
+
+```sh
+pnpm demo
+pnpm cli status <match-address>
+pnpm cli verify <match-address>
+```
+
+If interrupted, resume with `pnpm cli demo <match-address>` using the same wallet directory. The last created address is in `.wallets/latest`. The default RPC is MagicBlock's devnet endpoint. Set `DEVNET_RPC=https://api.devnet.solana.com` for an alternate connection. Never share wallet files, live secrets, signed tokens or deployment keypairs.
+
+The following independent runs exercise other live scenarios. A fresh VRF result is requested for each match. Random boards can produce different outcomes.
+
+```sh
+OFFLINE_SEAT=5 pnpm demo
+RADAR_BOTS=1 GROUP_BOTS=1 pnpm demo
+SESSION_TEST=1 pnpm demo
+pnpm cli refund-demo
+```
+
+The offline variant omits the selected seat's opening move. The refund variant deliberately lets private setup expire and waits for the public game account to return before recovering stakes.
+
+## Independent player commands
+
+Each terminal uses its own `WIZARD_WALLET`. Run one keeper alongside the players. Issue each action only during its eligible window. Tiles accept either A1–E4 or 0–19 in row-major order.
+
+```sh
+pnpm cli create
+pnpm cli join <match-address>
+pnpm cli status <match-address>
+pnpm cli reveal <match-address>
+pnpm cli scan <match-address> B2
+pnpm cli land <match-address> 1 C4 B3 A1
+pnpm cli cast <match-address> E1 A1
+pnpm cli cast <match-address> E1 hold
+pnpm cli tick <match-address>
+pnpm cli claim <match-address>
+pnpm cli refund <match-address>
+```
+
+`reveal` sends the join secret through the authenticated private rollup after all seven permissions are active. A player can reconnect with the original keypair and inspect their seat, lock status, current private action and original Radar clue. A lost pregame secret cannot be recreated. After a setup timeout the correct path is a refund.
+
+## Build and test
+
+The tested toolchain uses Anchor CLI and Anchor Rust 1.0.2, Solana CLI 4.3.0, cargo-build-sbf 4.4.0 with platform tools v1.57, Rust 1.96, MagicBlock Rust SDK 0.16.2, MagicBlock TS SDK 0.14.3 and Anchor TS 0.32.1. Use the checked-in lockfiles. The Anchor macros must match the Rust runtime.
+
+```sh
+rustup target add wasm32-unknown-unknown
+pnpm build
+pnpm build:web
+pnpm test:all
+pnpm local-validator
+```
+
+- `pnpm build` compiles both the devnet SBF v3 program and the LiteSVM v0 binary from the same source. It rejects drift from the client IDL.
+- `pnpm build:web` recompiles practice to WebAssembly and produces `apps/web/dist`.
+- `pnpm test:all` runs Rust tests, TypeScript checks, the independent verifier, LiteSVM, browser engine tests and recorded devnet acceptance cases. LiteSVM injects the external VRF, permission and delegation boundary in the host harness. The deployed program contains no fixture instructions.
+- `pnpm local-validator` starts an isolated validator on loopback port 18999, confirms a real deposit and duplicate rejection and stops the validator.
+- `pnpm evidence <match-address> ...` downloads only fully claimed, closed public account records, verifies the match or refund and saves regression fixtures. Devnet history may be reset. The fixture tests continue to work offline.
+
+## Desktop regression tests
+
+From the workspace root inside `wizard-island`, use an installed Chrome executable or Playwright's Chromium browser. For example, on macOS run
+
+```sh
+CHROMIUM_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" pnpm --filter @wizard-island/web test:desktop
+```
+
+The desktop tests launch a loopback Vite server on port 5198. The replay test serves recorded public accounts locally. The deterministic Practice test applies its seed and clock changes only within a test browser context.
+
+## Developer references
+
+- [Mechanics, trust model and recovery](docs/protocol.md)
+- [Deployment and acceptance evidence](docs/devnet.md)
+- [Rust engine](crates/game-engine/src/lib.rs), [Anchor handlers](programs/wizard-island/src/lib.rs), [PDA constraints](programs/wizard-island/src/accounts_data.rs) and [transition checks](programs/wizard-island/src/transitions.rs)
+- [SDK](packages/sdk/src/index.ts), [replay verifier](packages/verifier/src/index.ts), [CLI](apps/cli/src/index.ts), [keeper](apps/keeper/src/index.ts) and [game UI](apps/web/src/Game.tsx)
+- [CI workflow](../.github/workflows/wizard-island.yml)
+

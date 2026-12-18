@@ -1,0 +1,81 @@
+import React, { useEffect, useState } from "react";
+export function Portrait({ index }: { index: number }) {
+  return (
+    <span
+      className="face"
+      style={{
+        backgroundPosition:
+          (index % 3) * 50 + "% " + (index >= 3 ? 100 : 0) + "%",
+      }}
+    />
+  );
+}
+export function Guide({
+  message,
+  expression,
+  help,
+  mode,
+  essential,
+}: {
+  message: string;
+  expression: number;
+  help: () => void;
+  mode: string;
+  essential: boolean;
+}) {
+  const [show, setShow] = useState(true);
+  useEffect(() => {
+    setShow(true);
+    const timeout = setTimeout(() => setShow(false), 5400);
+    return () => clearTimeout(timeout);
+  }, [message]);
+  if (mode === "Hidden") return null;
+  return (
+    <button className="guide" aria-label="Ask Lyra how to play" onClick={help}>
+      <span className={"lyra expression" + expression} />
+      {show && (mode === "Full" || essential) && (
+        <span key={message} role="status" className="speech">
+          {message}
+        </span>
+      )}
+    </button>
+  );
+}
+export function Settings({
+  settings,
+  update,
+}: {
+  settings: Record<string, string>;
+  update: (key: string, value: string) => void;
+}) {
+  return (
+    <>
+      <h2>Island settings</h2>
+      {Object.entries({
+        Graphics: ["Auto", "Low", "Medium", "High", "2D"],
+        Guidance: ["Full", "Essential", "Hidden"],
+        Motion: ["System", "Reduced", "Full"],
+        Cinematics: ["On", "Off"],
+        Music: ["On", "Off"],
+        Effects: ["On", "Off"],
+      }).map(([key, values]) => (
+        <label className="setting" key={key}>
+          {key}
+          <select
+            aria-label={key}
+            value={settings[key]}
+            onChange={(e) => update(key, e.target.value)}
+          >
+            {values.map((value) => (
+              <option key={value}>{value}</option>
+            ))}
+          </select>
+        </label>
+      ))}
+      <p>
+        Drag to orbit. Scroll to zoom. Right-drag to pan. Press 1, 2 or 3 for a
+        camera angle, R to reset and Esc to cancel.
+      </p>
+    </>
+  );
+}
