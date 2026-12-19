@@ -96,7 +96,7 @@ test("browser engine plays 100 complete matches with legal moves and fatigue", a
     memory: WebAssembly.Memory;
   };
   const bytes = () =>
-    new Uint8Array(engine.memory.buffer, engine.buffer(), 161);
+    new Uint8Array(engine.memory.buffer, engine.buffer(), 201);
   for (let game = 1; game <= 100; game++) {
     bytes().fill(game, 0, 32);
     assert.equal(engine.play(0), 0);
@@ -117,7 +117,29 @@ test("browser engine plays 100 complete matches with legal moves and fatigue", a
       }
       bytes().set(action);
       assert.equal(engine.play(2), 0);
+      // A contested lock can request a decision, a replacement and a sword.
+      const before = s;
+      for (let step = 0; bytes()[161]; step++) {
+        assert(step < 3);
+        const stage = bytes()[161];
+        assert([4, 5, 6].includes(stage));
+        assert.deepEqual(state(bytes().slice(32, 108)), before);
+        bytes()[0] = stage === 4 ? game % 2 : 255;
+        assert.equal(engine.play(stage), 0);
+      }
       s = state(bytes().slice(32, 108));
+      assert.equal(s.turn, before.turn + 1);
+      for (let seat = 0; seat < 6; seat++) {
+        assert.equal(
+          s.credits[seat],
+          Math.min(5, before.credits[seat] + Number(active(s.alive, seat))),
+        );
+      }
+      if (before.phase === 1) {
+        const assigned = intactTiles(before.alive).map((i) => bytes()[115 + i]);
+        assert.equal(new Set(assigned).size, assigned.length);
+        assert(assigned.every((t) => active(before.intact, t)));
+      }
       assert(s.turn <= 19);
     }
     assert.equal(
@@ -125,4 +147,62 @@ test("browser engine plays 100 complete matches with legal moves and fatigue", a
       6 * STAKE,
     );
   }
+});
+
+test("Practice rejects stale or illegal decisions without changing the clock state, inventory or balance", async () => {
+  const { instance } = await WebAssembly.instantiate(
+    readFileSync("apps/web/public/practice.wasm"),
+    {},
+  );
+  const game = instance.exports as unknown as {
+    buffer(): number;
+    play(op: number): number;
+    memory: WebAssembly.Memory;
+  };
+  const view = () => new Uint8Array(game.memory.buffer, game.buffer(), 201);
+  function play(op: number, data: number[], valid = true) {
+    const before = view().slice(32);
+    view().set(data);
+    assert.equal(game.play(op), valid ? 0 : 1);
+    if (!valid) assert.deepEqual(view().slice(32), before);
+    return view().slice();
+  }
+  const fresh = () => play(0, Array(32).fill(21));
+  const start = fresh(),
+    tiles = rank(state(start.slice(32, 108)).intact, [4, 10]);
+  assert.equal(start[199], 2);
+  assert.equal(start[200], 5);
+  play(2, [...tiles, 1], false);
+  play(1, [19], false);
+  assert.equal(play(1, [6])[39], 1);
+  play(1, [6], false);
+  const conflict = play(2, [...tiles, 0]);
+  assert.equal(conflict[161], 4);
+  assert(conflict.slice(175, 193).every((x) => x === 255));
+  play(2, [...tiles, 0], false);
+  play(3, [], false);
+  play(4, [2], false);
+  play(6, [5], false);
+  assert.equal(play(4, [1])[161], 6);
+  play(4, [0], false);
+  play(6, [0], false);
+  play(6, [6], false);
+  const paid = play(6, [5]);
+  play(6, [5], false);
+  assert.equal(paid[161], 0);
+  assert.equal(paid[169], 15);
+  assert.equal(paid[39], 2);
+  assert.equal(fresh()[169], 31);
+  play(2, [...tiles, 0]);
+  play(4, [1]);
+  const saved = play(6, [5]);
+  assert.equal(saved[39], 4);
+  assert.deepEqual(paid.slice(115, 153), saved.slice(115, 153));
+  assert.deepEqual(paid.slice(169, 199), saved.slice(169, 199));
+  fresh();
+  play(2, [...tiles, 0]);
+  assert.equal(play(4, [0])[161], 5);
+  play(5, [4], false);
+  play(5, [20], false);
+  assert.equal(play(5, [255])[115], 10);
 });

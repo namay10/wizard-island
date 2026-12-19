@@ -1,19 +1,14 @@
 import React, { useMemo, useEffect, useRef } from "react";
 import { Canvas, useFrame, useThree, useLoader } from "@react-three/fiber";
 import * as T from "three";
-import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { terrain, figurine, random } from "./sculpt.ts";
+import { figurine, random } from "./sculpt.ts";
+import { Sanctuary, Halo, halo as glow } from "./Sanctuary.tsx";
+import { Tile, LiftSparks, X, Z, ease, limit, fallAt } from "./Tiles.tsx";
+import type { View } from "./Camera.ts";
+import { seconds, type Shot } from "./Sequence.tsx";
 import type { Snapshot } from "./model.ts";
 import { active, seats, tiles } from "../../../packages/sdk/src/index.ts";
 
-export type View = {
-  angle: number;
-  elevation: number;
-  zoom: number;
-  x: number;
-  y: number;
-  manual: boolean;
-};
 export interface SceneProps {
   snap: Snapshot;
   celebrating: boolean;
@@ -28,27 +23,22 @@ export interface SceneProps {
   previous: Snapshot | undefined;
   revealing: boolean;
   reduced: boolean;
-  cinematic: boolean;
   quality: string;
+  shot: Shot;
   view: React.RefObject<View>;
   frame: React.RefObject<HTMLDivElement | null>;
   fail: () => void;
   ready: () => void;
 }
-const X = (i: number) => (i % 5) - 2,
-  Z = (i: number) => Math.floor(i / 5) - 1.5;
-const limit = (v: number) => Math.min(1, Math.max(v, 0));
-const ease = (f: number) => limit(f) ** 2 * (3 - 2 * limit(f));
-const slab = new RoundedBoxGeometry(0.984, 0.195, 0.984, 2, 0.047);
 const source = new T.Vector3();
-function Camera({ data }: { data: SceneProps }) {
-  const begin = useRef(-1),
-    pulse = useRef(-1),
-    prior = useRef(data.snap.history.length);
-  const orientation = useRef({ ...data.view.current });
+function Camera({ data, levels }: { data: SceneProps; levels: Float32Array }) {
+  const poseRef = useRef({ ...data.view.current });
+  const buttons = useRef<HTMLElement[]>([]);
+  const lifts = useRef(new Float32Array(20).fill(NaN));
+  const begin = useRef(-1);
   const perf = useRef({ time: 0, frames: 0 });
   const scene = useThree();
-  const win = data.snap.s.phase === 3;
+
   useEffect(() => {
     data.frame.current?.removeAttribute("data-pose");
     const canvas = scene.gl.domElement;
@@ -79,44 +69,81 @@ function Camera({ data }: { data: SceneProps }) {
       begin.current = t;
       data.ready();
     }
-    if (prior.current !== data.snap.history.length) {
-      prior.current = data.snap.history.length;
-      pulse.current = t;
-    }
-    const view = data.view.current,
-      o = orientation.current;
-    for (const k of ["angle", "elevation", "zoom", "x", "y"] as const)
-      o[k] = T.MathUtils.lerp(
-        o[k],
-        view[k],
-        data.reduced || view.manual ? 1 : 1 - Math.exp(-dt * 10),
-      );
-    const cinema = data.cinematic && !data.reduced && !view.manual;
-    const intro = cinema ? 1 - ease((t - begin.current) / 2.35) : 0;
-    const beat =
-      cinema && pulse.current >= 0
-        ? Math.sin(Math.PI * limit((t - pulse.current) / (win ? 3 : 1.9)))
-        : 0;
-    const a = o.angle + intro * 0.37 + beat * (win ? 0.55 : 0.045),
-      b = o.elevation - intro * 0.17 - beat * 0.044;
     const w = size.width,
       h = size.height;
-    const spread = Math.abs(Math.sin(a * 2));
-    const distance =
-      (Math.max(
-        ((20 + spread * 3.5) * h) / w,
-        11.95 + spread * 2.25 + Math.max(0, b - 0.82) * 2.5,
-      ) *
-        (1 + intro * 0.6 - beat * 0.036)) /
-      o.zoom;
-    camera.position.set(
+    const travel = data.shot.act === "opening" || data.shot.act === "flight";
+    const elapsed = seconds(data.shot);
+    const air = travel
+      ? data.shot.act === "opening"
+        ? 1 - ease((elapsed - 0.65) / 3.04)
+        : ease((elapsed - 0.4) / 1.69) * (1 - ease((elapsed - 3.05) / 2.45))
+      : 0;
+    // Keep the player's pose across rounds. The cloud flight blends into
+    // one high shot, then returns to the exact same pan, angle and zoom.
+    const v = poseRef.current,
+      goal = data.view.current;
+    const rate =
+      data.reduced || root.dataset.dragging ? 1 : 1 - Math.exp(-dt * 18);
+    for (const key of ["angle", "elevation", "zoom", "x", "y"] as const) {
+      let delta = goal[key] - v[key];
+      if (key === "angle") delta = Math.atan2(Math.sin(delta), Math.cos(delta));
+      v[key] =
+        Math.abs(delta) < 0.0001 || rate === 1
+          ? goal[key]
+          : v[key] + delta * rate;
+    }
+    const a =
+      v.angle +
+      Math.atan2(Math.sin(0.37 - v.angle), Math.cos(0.37 - v.angle)) * air;
+    const b = T.MathUtils.lerp(v.elevation, 1.455, air);
+    const distance = 15 + air * 16;
+    const cam = camera as T.OrthographicCamera;
+    // Fit the rotated footprint between the clock and the action rail. A
+    // manual zoom is applied on top of the fit so it also survives resizing.
+    const sin = Math.abs(Math.sin(v.angle)),
+      cos = Math.abs(Math.cos(v.angle));
+    const depth = (5 * sin + 4 * cos) * Math.sin(v.elevation);
+    const fit = Math.min(
+      h / 7.28,
+      (h * 0.568) / depth,
+      (w * 0.592) / (5 * cos + 4 * sin),
+    );
+    const zoom = T.MathUtils.lerp(fit * v.zoom, h / 20.3, air);
+    const panX = v.x * (1 - air),
+      panY = T.MathUtils.lerp(v.y - 0.05, 0.137, air);
+    const pose = [a, b, distance, zoom, air, w, h, panX, panY]
+      .map((n) => n.toFixed(4))
+      .join(",");
+    // Keep stable layout boxes. Move each hit polygon and its seal together.
+    // Orthographic projection maps a vertical displacement to a pure Y shift.
+    const pixels = zoom * Math.cos(b);
+    if (buttons.current.length === 0 || !buttons.current[0].isConnected) {
+      buttons.current = Array.from(
+        root.querySelectorAll<HTMLElement>("button.tile"),
+      );
+      lifts.current.fill(NaN);
+    }
+    buttons.current.forEach((el, i) => {
+      const shift = Math.round(pixels * levels[i] * 2) / 2;
+      if (lifts.current[i] !== shift) {
+        lifts.current[i] = shift;
+        el.style.setProperty("--lift", shift + "px");
+      }
+    });
+    if (root.dataset.pose === pose) return;
+    root.style.setProperty(
+      "--seal",
+      Math.max(18, zoom * Math.sin(b) * 0.81) + "px",
+    );
+    root.dataset.pose = pose;
+    cam.zoom = zoom;
+    cam.position.set(
       distance * Math.cos(b) * Math.sin(a),
-      distance * Math.sin(b) - 0.68,
+      distance * Math.sin(b),
       distance * Math.cos(b) * Math.cos(a),
     );
-    camera.lookAt(0, -0.68, 0);
-    const cam = camera as T.PerspectiveCamera;
-    cam.setViewOffset(w, h, -o.x * w, -o.y * h, w, h);
+    cam.lookAt(0, 0, 0);
+    cam.setViewOffset(w, h, -panX * w, -panY * h, w, h);
     camera.updateMatrixWorld();
     const project = (x: number, z: number, y = 0) => {
       source.set(x, y, z).project(camera);
@@ -124,13 +151,8 @@ function Camera({ data }: { data: SceneProps }) {
     };
     // Project the actual top face into keyboard-focusable, native hit targets.
     // This also keeps the empty spaces over broken blocks playable.
-    const pose = [a, b, distance, o.x, o.y, w, h]
-      .map((n) => n.toFixed(4))
-      .join(",");
-    if (root.dataset.pose === pose) return;
-    root.dataset.pose = pose;
-    const hit = root.querySelectorAll<HTMLElement>("button.tile");
-    hit.forEach((el, i) => {
+    const padding = Math.ceil(pixels * 0.34);
+    buttons.current.forEach((el, i) => {
       const x = X(i),
         z = Z(i),
         p = [
@@ -142,16 +164,20 @@ function Camera({ data }: { data: SceneProps }) {
       const [cx, cy] = project(x, z);
       const s = el.style;
       const left = Math.floor(Math.min(...p.map((q) => q[0]))),
-        up = Math.floor(Math.min(...p.map((q) => q[1])));
+        up = Math.floor(Math.min(...p.map((q) => q[1]))) - padding;
       const width = Math.ceil(Math.max(...p.map((q) => q[0]))) - left,
-        height = Math.ceil(Math.max(...p.map((q) => q[1]))) - up;
+        height = Math.ceil(Math.max(...p.map((q) => q[1]))) - up + padding;
       s.setProperty("--hit-x", left + "px");
       s.setProperty("--hit-y", up + "px");
       s.setProperty("--hit-w", width + "px");
       s.setProperty("--hit-h", height + "px");
       const line = p
         .map(
-          ([l, v]) => Math.round(l - left) + "px " + Math.round(v - up) + "px",
+          ([l, v]) =>
+            Math.round(l - left) +
+            "px calc(" +
+            Math.round(v - up) +
+            "px - var(--lift, 0px))",
         )
         .join(",");
       const shape = "polygon(" + line + ")";
@@ -163,7 +189,7 @@ function Camera({ data }: { data: SceneProps }) {
     });
     root.querySelectorAll<HTMLElement>(".axis").forEach((el, i) => {
       const [l, v] =
-        i < 5 ? project(i - 2, -2.34, 0.08) : project(-2.81, i - 6.5, 0.03);
+        i < 5 ? project(i - 2, -2.46, 0.03) : project(-2.96, i - 6.5, 0.03);
       el.style.transform =
         "translate(" +
         Math.round(l) +
@@ -174,216 +200,6 @@ function Camera({ data }: { data: SceneProps }) {
   });
   return null;
 }
-function glowTexture() {
-  const c = document.createElement("canvas");
-  c.width = c.height = 128;
-  const ctx = c.getContext("2d")!,
-    g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  g.addColorStop(0, "#fff");
-  g.addColorStop(0.21, "#fffc");
-  g.addColorStop(0.55, "#fff4");
-  g.addColorStop(1, "#fff0");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 128, 128);
-  return new T.CanvasTexture(c);
-}
-const glow = glowTexture();
-function Halo({
-  color,
-  size,
-  x = 0,
-  y = 0,
-  z = 0,
-}: {
-  color: string;
-  size: number;
-  x?: number;
-  y?: number;
-  z?: number;
-}) {
-  return (
-    <sprite position={[x, y, z]} scale={[size, size, 1]}>
-      <spriteMaterial
-        map={glow}
-        color={color}
-        blending={T.AdditiveBlending}
-        transparent
-        depthWrite={false}
-      />
-    </sprite>
-  );
-}
-function Falls({ still }: { still: boolean }) {
-  const stream = useRef<T.Group>(null!);
-  useFrame(({ clock }) => {
-    if (!still)
-      stream.current.children.forEach((m, i) => {
-        m.position.y = -0.24 - ((clock.elapsedTime * 1.5 + i * 0.37) % 1.72);
-        m.position.z = 0.701 + Math.sqrt(-m.position.y) * 0.1;
-      });
-  });
-  return (
-    <group>
-      <mesh position={[0, -0.97, 0.716]}>
-        <planeGeometry args={[0.24, 1.78]} />
-        <meshBasicMaterial
-          color="#92d2ff"
-          transparent
-          opacity={0.6}
-          side={T.DoubleSide}
-          depthWrite={false}
-        />
-      </mesh>
-      <group ref={stream}>
-        {Array.from({ length: 10 }, (_, j) => (
-          <mesh key={j} position={[j * 0.024 - 0.11, -0.34 - j * 0.14, 0.77]}>
-            <cylinderGeometry args={[0.009, 0.003, 0.58, 4]} />
-            <meshBasicMaterial color="#d5fcff" transparent opacity={0.73} />
-          </mesh>
-        ))}
-      </group>
-      <Halo color="#ade8ff" size={0.73} y={-1.78} z={0.79} />
-    </group>
-  );
-}
-function Rock({
-  i,
-  data,
-  texture,
-}: {
-  i: number;
-  data: SceneProps;
-  texture: T.Texture;
-}) {
-  const {
-    snap,
-    previous,
-    revealing,
-    hover,
-    legal,
-    pick,
-    dest,
-    radar,
-    target,
-    reduced,
-  } = data;
-  const geo = useMemo(() => terrain(i), [i]);
-  const m = useRef<T.Group>(null!),
-    top = useRef<T.MeshBasicMaterial>(null!),
-    burst = useRef<T.Group>(null!);
-  const last = snap.history.at(-1),
-    spent = !active(snap.s.intact, i),
-    done = snap.s.phase === 3;
-  const fresh = !!(revealing && last && active(last.spent, i));
-  const origin =
-    Math.min(2, Math.floor(hover / 5)) * 5 + Math.min(hover % 5, 3);
-  const scan =
-    (radar && hover >= 0 && [0, 1, 5, 6].includes(i - origin)) ||
-    (data.scanning && snap.scan && [0, 1, 5, 6].includes(i - snap.scan.origin));
-  const chosen = pick.includes(i) || dest === i || target === i;
-  const show = legal.includes(i) && !revealing;
-  const effect =
-    last && active(last.red, i)
-      ? "#ff315f"
-      : last && active(last.green, i)
-        ? "#29e49d"
-        : "#c6eaff";
-  const start = useRef(-1);
-  useFrame(({ clock }, dt) => {
-    const t = clock.elapsedTime;
-    if (!fresh) start.current = -1;
-    else if (start.current < 0) start.current = t;
-    const elapsed = t - start.current;
-    const drop = fresh && !reduced ? ease((elapsed - 0.96) / 0.83) : 0;
-    m.current.visible = (!spent || done || fresh) && drop < 1;
-    if (!m.current.visible) {
-      if (burst.current) burst.current.visible = false;
-      return;
-    }
-    m.current.position.y = -drop * 2.4 + 0.045 * (chosen || scan ? 1 : 0);
-    m.current.scale.setScalar(1 - drop);
-    m.current.rotation.z = drop * (i % 2 ? 1 : -1);
-    top.current.color.lerp(
-      new T.Color(
-        fresh && elapsed > 0.59
-          ? effect
-          : scan
-            ? "#7defff"
-            : chosen
-              ? "#ffe5a8"
-              : hover === i
-                ? "#fff"
-                : show
-                  ? "#a5f8ff"
-                  : "#ede6ff",
-      ),
-      reduced ? 1 : Math.min(1, dt * 12),
-    );
-    if (burst.current) {
-      const f = reduced ? 1 : limit((elapsed - 0.64) / 0.95);
-      burst.current.visible = f > 0 && f < 1;
-      burst.current.scale.setScalar(0.08 + f * 1.68);
-      burst.current.position.y = 0.1 + f * 0.46;
-    }
-  });
-  const r = Math.floor(i / 5),
-    c = i % 5;
-  const lamps = [
-    [r === 0, 0.03, -0.615, c],
-    [r === 3, 0.03, 0.615, c],
-    [c === 0, -0.615, 0.03, r],
-    [c === 4, 0.615, 0.03, r],
-  ] as const;
-  return (
-    <group position={[X(i), 0, Z(i)]}>
-      <group ref={m} visible={!spent || fresh || done}>
-        {chosen && !done && (
-          <mesh rotation-x={-Math.PI / 2} position-y={0.006}>
-            <ringGeometry args={[0.36, 0.371, 48]} />
-            <meshBasicMaterial color="#ffdc67" transparent opacity={0.87} />
-          </mesh>
-        )}
-        <mesh geometry={geo}>
-          <meshStandardMaterial vertexColors flatShading roughness={0.9} />
-        </mesh>
-        <mesh geometry={slab} position={[0, -0.103, 0]}>
-          <meshStandardMaterial
-            color={chosen ? "#ffb32d" : scan || show ? "#59deff" : "#8174a3"}
-            metalness={0.18}
-            roughness={0.6}
-          />
-        </mesh>
-        <mesh rotation-x={-Math.PI / 2}>
-          <planeGeometry args={[0.932, 0.932]} />
-          <meshBasicMaterial ref={top} map={texture} />
-        </mesh>
-        {lamps.map(
-          ([on, x, z, n], j) =>
-            on && (
-              <Halo
-                key={j}
-                x={x}
-                y={0.19}
-                z={z}
-                size={n % 2 ? 0.57 : 0.36}
-                color={n % 2 ? "#ff962d" : "#bc4cfb"}
-              />
-            ),
-        )}
-        {i === 18 && <Falls still={reduced} />}
-      </group>
-      {fresh && previous && (
-        <group ref={burst}>
-          <mesh rotation-x={-Math.PI / 2}>
-            <ringGeometry args={[0.36, 0.38, 36]} />
-            <meshBasicMaterial color={effect} transparent opacity={0.85} />
-          </mesh>
-          <Halo size={0.82} color={effect} />
-        </group>
-      )}
-    </group>
-  );
-}
 function Wizard({
   i,
   tile,
@@ -391,6 +207,7 @@ function Wizard({
   data,
   slot,
   count,
+  levels,
 }: {
   i: number;
   tile: number;
@@ -398,6 +215,7 @@ function Wizard({
   data: SceneProps;
   slot: number;
   count: number;
+  levels: Float32Array;
 }) {
   const geo = useMemo(() => figurine(avatar), [avatar]);
   const beam = useRef<T.Mesh>(null!),
@@ -405,11 +223,12 @@ function Wizard({
     head = useRef<T.Group>(null!),
     arm = useRef<T.Mesh>(null!),
     eyes = useRef<T.Group>(null!);
+  const foot = useRef<T.Mesh>(null!);
   const start = useRef(-1),
     { snap, revealing, previous, reduced } = data;
   const isOut = !active(snap.s.alive, i),
-    win = snap.s.phase === 3 && !isOut;
-  const fly = snap.s.phase === 2 && !(revealing && previous?.s.phase === 1);
+    win = snap.s.phase === 3 && !revealing && !isOut;
+  const fly = revealing ? previous?.s.phase === 2 : snap.s.phase === 2;
   const size =
     win && data.celebrating
       ? 1.55
@@ -422,7 +241,8 @@ function Wizard({
   useFrame(({ camera, clock }) => {
     const t = clock.elapsedTime;
     if (start.current < 0) start.current = t;
-    const elapsed = reduced ? 4 : t - start.current,
+    const shotTime = seconds(data.shot);
+    const elapsed = reduced ? 4 : revealing ? shotTime : t - start.current,
       anim = reduced ? 0 : t;
     const x =
         win && data.celebrating
@@ -432,12 +252,28 @@ function Wizard({
         win && data.celebrating
           ? 0.8
           : Z(tile) + (count === 1 ? 0 : Math.sin(shift) * 0.27);
-    const drop = 1 - ease(elapsed / (revealing ? 0.62 : 0.34));
+    const drop =
+      1 -
+      ease(
+        (elapsed - (revealing && !reduced ? 0.09 * i : 0)) /
+          (revealing ? 0.83 : 0.43),
+      );
     if (beam.current) {
       beam.current.visible = elapsed < 0.83;
       beam.current.scale.setScalar(1 - ease((elapsed - 0.35) / 0.48));
     }
-    const fall = isOut ? ease((elapsed - 0.98) / 0.79) : 0;
+    const fall = isOut
+      ? reduced
+        ? 0
+        : limit((elapsed - fallAt(snap.history.at(-1)!.victims[i])) / 1.13)
+      : 0;
+    const exit =
+      revealing && !isOut && !reduced ? ease((elapsed - 4.04) / 0.74) : 0;
+    const entrance =
+      data.shot.act === "flight" ? 1 - ease((shotTime - 6.1) / 0.89) : 0;
+    root.current.visible =
+      data.shot.act !== "recap" && entrance < 1 && fall < 1;
+
     const origin = previous?.s.pos[i];
     const moving =
       revealing &&
@@ -448,19 +284,28 @@ function Wizard({
       fromZ = moving ? Z(origin!) - Z(tile) : 0;
     root.current.position.set(
       x + fromX * drop,
-      (fly ? 0.23 : 0.055) +
+      (fly ? 0.36 : levels[tile] + 0.016) +
+        (entrance + exit) * 1.4 +
         drop * (moving ? 0.24 : revealing ? 1.8 : 0.5) -
-        fall * 1.3 +
+        fall ** 2 * 1.04 +
         Math.sin(anim * 3 + i) * 0.016 +
-        (win ? 0.14 : 0),
+        (win ? 0.14 : 0) +
+        0.068,
       z + fromZ * drop,
     );
     root.current.rotation.y =
       Math.atan2(camera.position.x, camera.position.z) +
       0.17 * Math.sin(anim * 2 + i);
-    root.current.rotation.z = fall * 2;
-    root.current.scale.setScalar((1 - fall) * size * (win ? 1.2 : 1));
-    head.current.rotation.x = -0.55 + 0.05 * Math.sin(anim * 3);
+    root.current.rotation.z = fall * (tile % 2 ? 0.88 : -0.88);
+    // Tip the miniature back towards the viewer so the brim clears the eyes.
+    root.current.rotation.order = "YXZ";
+    const elevation = Math.asin(camera.position.y / camera.position.length());
+    root.current.rotation.x = -Math.max(0.04, elevation - 0.55) + fall * 0.95;
+    foot.current.rotation.x = -Math.PI / 2 - root.current.rotation.x;
+    root.current.scale.setScalar(
+      (1 - fall ** 2) * (1 - entrance) * (1 - exit) * size * (win ? 1.2 : 1),
+    );
+    head.current.rotation.x = -0.35 + 0.05 * Math.sin(anim * 3);
     head.current.rotation.z = 0.07 * Math.sin(anim * 2 + i);
     eyes.current.scale.y = anim > 0 && (anim + i * 0.29) % 4 < 0.12 ? 0.12 : 1;
     arm.current.rotation.z =
@@ -468,6 +313,16 @@ function Wizard({
   });
   return (
     <group ref={root}>
+      <mesh ref={foot} position={[0.016, 0.003, 0.024]}>
+        <planeGeometry args={[0.96, 0.96]} />
+        <meshBasicMaterial
+          map={glow}
+          transparent
+          opacity={0.89}
+          color="#180c18"
+          depthWrite={false}
+        />
+      </mesh>
       {revealing && !reduced && (
         <mesh ref={beam} position-y={1.45}>
           <cylinderGeometry args={[0.09, 0.27, 2.9, 18, 1, true]} />
@@ -539,6 +394,54 @@ function Wizard({
     </group>
   );
 }
+// In Collapse a pin may be far from the stone that hit it. Show the
+// connection using the victim recorded by the engine, including seeded ties.
+function Wave({
+  tile,
+  origin,
+  shot,
+}: {
+  tile: number;
+  origin: number;
+  shot: Shot;
+}) {
+  const effect = useRef<T.Group>(null!);
+  const trail = useMemo(() => {
+    const points = [];
+    for (let j = 0; j < 36; j++) {
+      const f = j / 35;
+      points.push(
+        new T.Vector3(
+          T.MathUtils.lerp(X(origin), X(tile), f),
+          0.09 + 0.54 * Math.sin(f * Math.PI),
+          T.MathUtils.lerp(Z(origin), Z(tile), f),
+        ),
+      );
+    }
+    return new T.BufferGeometry().setFromPoints(points);
+  }, [origin, tile]);
+  useFrame(() => {
+    const phase = limit((seconds(shot) - 2.13) / 1.14);
+    const start = Math.floor(35 * ease((phase - 0.5) / 0.5)),
+      end = Math.floor(35 * ease(phase / 0.8));
+    trail.setDrawRange(start, end - start);
+    effect.current.visible = phase > 0 && phase < 1;
+  });
+  return (
+    <group ref={effect}>
+      <points geometry={trail}>
+        <pointsMaterial
+          map={glow}
+          transparent
+          blending={T.AdditiveBlending}
+          color="#ff4f32"
+          depthWrite={false}
+          size={19}
+        />
+      </points>
+    </group>
+  );
+}
 function Sparkles({ data }: { data: SceneProps }) {
   const ref = useRef<T.Points>(null!);
   const stars = useMemo(() => {
@@ -560,16 +463,21 @@ function Sparkles({ data }: { data: SceneProps }) {
         transparent
         depthWrite={false}
         color="#ffdb80"
-        size={data.snap.s.phase === 3 ? 0.091 : 0.037}
+        size={data.celebrating ? 9 : 2.65}
         blending={T.AdditiveBlending}
       />
     </points>
   );
 }
 function World({ data }: { data: SceneProps }) {
-  const stone = useLoader(T.TextureLoader, "/stone.webp");
-  stone.colorSpace = T.SRGBColorSpace;
+  const [atlas, clouds] = useLoader(T.TextureLoader, [
+    "/limestone.jpg",
+    "/clouds.jpg",
+  ]);
+  atlas.colorSpace = clouds.colorSpace = T.SRGBColorSpace;
+  atlas.anisotropy = 4;
   const { snap, revealing, previous } = data;
+  const levels = useMemo(() => new Float32Array(tiles.length), []);
   const roles = seats.map((i) => {
     if (revealing && previous && active(previous.s.alive, i))
       return previous.s.phase === 1
@@ -582,27 +490,51 @@ function World({ data }: { data: SceneProps }) {
   });
   return (
     <>
-      <Camera data={data} />
-      <hemisphereLight args={["#fff2f3", "#9071b9", 1.65]} />
+      <Camera data={data} levels={levels} />
+      <Sanctuary atlas={atlas} clouds={clouds} still={data.reduced} />
+      <hemisphereLight args={["#fff4fa", "#964967", 1.63]} />
       <directionalLight
-        position={[-3, 5, 3]}
+        position={[-3, 6, 2]}
         color="#ffead2"
-        intensity={2.15}
+        intensity={1.96}
       />
       <directionalLight
         position={[3, 2, -4]}
         color="#ff8be2"
-        intensity={2.45}
+        intensity={1.45}
       />
       {tiles.map((i) => (
-        <Rock key={i} i={i} data={data} texture={stone} />
+        <Tile key={i} i={i} data={data} atlas={atlas} levels={levels} />
       ))}
+      {!data.reduced &&
+        data.quality !== "Low" &&
+        !data.revealing &&
+        (data.shot.act === "play" || data.shot.act === "brief") && (
+          <LiftSparks levels={levels} intact={snap.s.intact} />
+        )}
+      {data.shot.act === "reveal" &&
+        previous?.s.phase === 2 &&
+        !data.reduced &&
+        snap.history
+          .at(-1)
+          ?.victims.map(
+            (origin, i) =>
+              origin < 20 && (
+                <Wave
+                  key={i}
+                  origin={origin}
+                  tile={snap.s.pos[i]}
+                  shot={data.shot}
+                />
+              ),
+          )}
       {roles.map((tile, i) =>
         tile >= 0 && tile < 20 ? (
           <Wizard
             key={i + "-" + tile + "-" + snap.history.length}
             i={i}
             tile={tile}
+            levels={levels}
             avatar={data.order[i]}
             data={data}
             count={roles.filter((t) => t === tile).length}
@@ -634,7 +566,8 @@ export default function Island(data: SceneProps) {
     <Boundary fail={data.fail}>
       <div className="world" aria-hidden="true">
         <Canvas
-          camera={{ fov: 26, near: 0.1, far: 60 }}
+          orthographic
+          camera={{ near: 0.1, far: 65 }}
           gl={{
             alpha: true,
             antialias: data.quality !== "Low",

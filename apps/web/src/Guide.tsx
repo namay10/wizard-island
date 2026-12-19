@@ -73,8 +73,8 @@ export function Settings({
         </label>
       ))}
       <p>
-        Drag to orbit. Scroll to zoom. Right-drag to pan. Press 1, 2 or 3 for a
-        camera angle, R to reset and Esc to cancel.
+        Drag to orbit, scroll to zoom, or right-drag or Shift-drag to pan. Use
+        1, 2 or 3 for camera views and R to reset. Esc clears your choices.
       </p>
     </>
   );

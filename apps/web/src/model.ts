@@ -18,7 +18,27 @@ import { Buffer } from "buffer";
 export type GameState = ReturnType<typeof state>;
 export type Result = ReturnType<typeof outcome>;
 export type Radar = ReturnType<typeof radar>;
+export type Clash = {
+  primary: number[];
+  claim: number[];
+  swords: number[];
+  sudden: number[];
+};
+export type Prompt = {
+  stage: 4 | 5 | 6; // Decide, replace, draw
+  tile: number;
+  players: number[];
+  legal: number;
+  fallback: number;
+};
 export type Snapshot = {
+  practice?: {
+    cap: number;
+    price: number;
+    hands: number[];
+    clashes: Clash[];
+    prompt?: Prompt;
+  };
   s: GameState;
   history: Result[];
   scan?: Radar;
@@ -39,6 +59,18 @@ export function prices(history: Result[]) {
     11 - count + intactTiles(reds | greens).length,
   ];
 }
+// History records do not carry a phase. Landing removes a safe tile for
+// each surviving wizard, and Collapse starts at safe <= survivors.
+export function firstCollapse(history: Result[]) {
+  let safe = 15,
+    survivors = 6;
+  for (const [index, round] of history.entries()) {
+    survivors -= intactTiles(round.eliminated).length;
+    safe -= intactTiles(round.spent & ~round.red).length;
+    if (safe <= survivors) return index + 1;
+  }
+  return Infinity;
+}
 type Wasm = {
   memory: WebAssembly.Memory;
   buffer: () => number;
@@ -46,11 +78,12 @@ type Wasm = {
 };
 export class Practice {
   history: Result[] = [];
+  clashes: Clash[] = [];
   deadline = 0;
   constructor(private engine: Wasm) {}
   static async start() {
     const res = await WebAssembly.instantiate(
-      await (await fetch("/practice.wasm")).arrayBuffer(),
+      await (await fetch("/practice.wasm?v=duels")).arrayBuffer(),
       {},
     );
     const game = new Practice(res.instance.exports as unknown as Wasm);
@@ -61,18 +94,30 @@ export class Practice {
     const ptr = this.engine.buffer();
     new Uint8Array(this.engine.memory.buffer, ptr, 32).set(data);
     if (this.engine.play(op)) throw Error("This move is unavailable");
-    if (op !== 1) this.deadline = Date.now() + 30000;
-    const bytes = Buffer.from(this.engine.memory.buffer, ptr, 161);
-    if (op > 1)
+    const bytes = this.bytes();
+    if (!bytes[161] && op >= 2) {
       this.history = [...this.history, outcome(bytes.subarray(115, 153))];
+      this.clashes = [
+        ...this.clashes,
+        {
+          primary: [...bytes.subarray(175, 181)],
+          claim: [...bytes.subarray(181, 187)],
+          swords: [...bytes.subarray(187, 193)],
+          sudden: [...bytes.subarray(193, 199)],
+        },
+      ];
+    }
+    if (op !== 1 && !bytes[161]) this.deadline = Date.now() + 30000;
     return this.read();
   }
+  private bytes() {
+    // The first 161 bytes retain the original state, clue, outcome and final
+    // colours. The extension holds the Practice prompt and public duel record.
+    return Buffer.from(this.engine.memory.buffer, this.engine.buffer(), 201);
+  }
   read(): Snapshot {
-    const bytes = Buffer.from(
-      this.engine.memory.buffer,
-      this.engine.buffer(),
-      161,
-    );
+    const bytes = this.bytes();
+    const stage = bytes[161] as 0 | 4 | 5 | 6;
     const s = state(bytes.subarray(32, 108)),
       clue = radar(bytes.subarray(108, 115));
     const board =
@@ -88,6 +133,21 @@ export class Practice {
     return {
       s,
       history: this.history,
+      practice: {
+        cap: bytes[200],
+        price: bytes[199],
+        hands: [...bytes.subarray(169, 175)],
+        clashes: this.clashes,
+        prompt: stage
+          ? {
+              stage,
+              tile: bytes[162],
+              players: intactTiles(bytes[163]),
+              legal: bytes.readUInt32LE(164),
+              fallback: bytes[168],
+            }
+          : undefined,
+      },
       scan: clue.turn ? clue : undefined,
       deadline: this.deadline,
       seat: 0,

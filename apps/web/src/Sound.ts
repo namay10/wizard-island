@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 type Cue =
+  | "fall"
+  | "wind"
+  | "summon"
   | "choose"
   | "lock"
   | "scan"
@@ -7,8 +10,13 @@ type Cue =
   | "out"
   | "collapse"
   | "win"
+  | "clash"
+  | "rune"
   | "safe";
 const phrases: Record<Cue, number[]> = {
+  fall: [92, 69, 46],
+  wind: [130, 196, 261, 392],
+  summon: [262, 392, 523, 659, 784, 988, 1175, 1568],
   choose: [659, 988],
   lock: [392, 587, 784],
   scan: [440, 554, 660, 880, 1108],
@@ -17,6 +25,8 @@ const phrases: Record<Cue, number[]> = {
   collapse: [147, 110, 73, 55],
   win: [392, 494, 587, 784, 988, 1175, 1568],
   safe: [523, 659, 784],
+  clash: [196, 294],
+  rune: [494, 740, 988, 1480],
 };
 export function useSound(storm: boolean) {
   const ctx = useRef<AudioContext | null>(null),
@@ -56,10 +66,57 @@ export function useSound(storm: boolean) {
     }
   }
   function sound(c: Cue = "choose") {
-    if (audio)
-      phrases[c].forEach((f, i) =>
-        note(f, i * 0.089, c === "choose" ? 0.32 : 0.96, 0.057),
+    if (!audio) return;
+    const a = ctx.current;
+    // Short swept noise for the air and the stone impact. Each buffer dies
+    // with its cue, independently of the optional looping music.
+    if (
+      a &&
+      (c === "fall" || c === "wind" || c === "summon" || c === "choose")
+    ) {
+      const duration = c === "choose" ? 0.14 : c === "summon" ? 0.62 : 1.38;
+      const buffer = a.createBuffer(
+        1,
+        Math.floor(a.sampleRate * duration),
+        a.sampleRate,
       );
+      const samples = buffer.getChannelData(0);
+      for (let j = 0; j < samples.length; j++)
+        samples[j] = Math.random() * 2 - 1;
+      const noise = a.createBufferSource(),
+        filter = a.createBiquadFilter(),
+        gain = a.createGain();
+      const now = a.currentTime;
+      noise.buffer = buffer;
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(c === "wind" ? 120 : 1800, now);
+      filter.frequency.exponentialRampToValueAtTime(
+        c === "wind" ? 1150 : 75,
+        now + duration,
+      );
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(
+        c === "fall" ? 0.19 : 0.064,
+        now + duration * (c === "wind" ? 0.52 : 0.06),
+      );
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      noise.connect(filter).connect(gain).connect(a.destination);
+      noise.start();
+    }
+    if (c === "clash") {
+      // A bright, slightly inharmonic strike as the cards turn edge on.
+      [698, 1113, 1572, 2010].forEach((f, i) =>
+        note(f, 0.28, 0.69 - i * 0.08, 0.043 - i * 0.008),
+      );
+    }
+    phrases[c].forEach((f, i) =>
+      note(
+        f,
+        i * (c === "summon" ? 0.201 : 0.089),
+        c === "choose" ? 0.32 : 0.96,
+        0.057,
+      ),
+    );
   }
   useEffect(() => {
     if (!music || !ctx.current) return;

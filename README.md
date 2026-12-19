@@ -1,6 +1,6 @@
 # Wizard Island
 
-A six-player strategy game on a persistent 5 × 4 island. The same Rust engine runs in the Solana program, automated simulations and browser practice. A separate TypeScript verifier replays the settled account data.
+A six-player strategy game on a persistent 5 × 4 island. The Solana program and browser Practice share the Rust board resolver. Practice adds a wallet-free duel and credit system before tiles are revealed. A separate TypeScript verifier replays the settled account data.
 
 **Devnet only.** The last-distance tie rule is a recorded demo policy. No production network or mainnet ruleset is supported. Use test wallets and devnet SOL only.
 
@@ -13,18 +13,26 @@ pnpm install --frozen-lockfile
 pnpm web
 ```
 
-Open the printed local address. Practice deals a fresh island against five bots. The first selection starts the clock. Select a tile, rank any backups, bid and lock. To try an existing on-chain result without a wallet, choose **Devnet**, **View a completed match**, then **Verify replay**.
+Open the printed local address. Practice deals a fresh island against five bots. The first selection starts the clock. Select a tile, rank any backups and lock in. To try an existing on-chain result without a wallet, choose **Devnet**, **View a completed match**, then **Verify replay**.
 
 ### Desktop controls
 
-The invitation opens Practice or Devnet. Pick a wizard portrait and choose **Start practice**. The spell pool is reserved for future abilities. Radar remains available once per match.
+The invitation opens Practice or Devnet. Pick a wizard portrait and choose **Start practice**. The three future spell slots are placeholders.
 
-- Drag to orbit, scroll to zoom, and right-drag or Shift-drag to pan.
-- Press **1** for Adventure, **2** for Tactical, **3** for Cinematic and **R** to reset.
+- **Credits** start at 3 each match. Surviving a round earns 1, up to 5. Radar costs 2 credits and works once per match. Only a successful scan spends credits. The placeholder slots show the same price. Collapse still charges 1 credit for Hold before survival income.
+- **Contested tiles** give you 3 seconds to retreat (Q, also the default) or duel (E). A sole defender keeps the tile. Retreating wizards have 5 seconds to click another available tile. The default is their first available backup. If they clash again they must duel.
+- **Sword duels** cost zero credits. Each wizard chooses one of five swords in 5 seconds, with keys 1–5 or a click. The weakest available sword plays on timeout. Played swords are spent for the rest of the match. An empty hand gets a reusable wooden sword of power 1. Highest power wins. Only tied leaders automatically draw distinct runes. The highest rune wins. Losers land on remaining ranked backups.
+- Click a roster portrait during play to inspect swords and credits. **Turn history** records retreats, swords, rune draws, final positions for displaced players and eliminations.
+- **Devnet v1** uses its original sealed bids and credit rules. Its settlement and replay formats are unchanged.
+
+- Drag to orbit, scroll to zoom, and right-drag or Shift-drag to pan. The camera returns to your chosen view after each cloud flight.
+- Use **1** for Adventure (48° elevation and 43° rotation), **2** for Tactical, **3** for Cinematic, or **R** to reset. The bottom-right controls offer the same views. Use **Skip intro** to go straight to the first selection.
+- The recap shows who fell and why. It advances automatically. The next Practice timer starts once the remaining tiles reassemble. In Devnet, active players see a compact summary while the next timer runs.
+- Disable **Cinematics** to skip flights or use **Reduced** motion to shorten the reveal too.
 - Use Tab and Enter to select tiles. Escape closes a dialog or clears your selection.
 - Open Settings for graphics quality, 2D mode, Lyra’s guidance, motion and sound. Music and effects are off by default.
 
-[Compare the original and current builds](../prepdocs/wizard-island-design/index.html) or see the [design changelog](../prepdocs/wizard-island-design/DESIGN-CHANGELOG.md). Desktop and laptop layouts target 1280 × 720 and larger. Mobile is deferred.
+[Compare the latest desktop changes](../prepdocs/wizard-island-design/12-camera-and-levitation/index.html) or see the [design changelog](../prepdocs/wizard-island-design/DESIGN-CHANGELOG.md). Desktop and laptop layouts target 1280 × 720 and larger. Mobile is deferred.
 
 ### Devnet
 

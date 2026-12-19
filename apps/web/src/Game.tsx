@@ -1,15 +1,15 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useState, useRef, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { PublicKey, Keypair } from "@solana/web3.js";
 import { PhantomWalletAdapter } from "@solana/wallet-adapter-phantom";
 import { SolflareWalletAdapter } from "@solana/wallet-adapter-solflare";
 import {
   CircleHelp,
-  Settings2,
   Orbit,
   Grid2X2,
-  Compass,
   Clapperboard,
+  Compass,
+  Settings2,
   Sparkles,
   MoonStar,
   Wallet as WalletIcon,
@@ -46,6 +46,7 @@ import {
   type Wallet,
 } from "../../../packages/sdk/src/index.ts";
 import {
+  firstCollapse,
   base,
   create,
   discover,
@@ -65,7 +66,9 @@ import "@fontsource/cinzel/600.css";
 import "@fontsource/cinzel/700.css";
 import "@fontsource-variable/manrope";
 import "./style.css";
-import { useCamera, preset } from "./Camera.ts";
+import { Duel, DuelLog, Hand, arsenal, useDuel } from "./Duel.tsx";
+import { useCamera } from "./Camera.ts";
+import { Interlude, useSequence, cause, type Act } from "./Sequence.tsx";
 import { useSound } from "./Sound.ts";
 import { Guide, Portrait, Settings } from "./Guide.tsx";
 const Island = React.lazy(() => import("./Island.tsx"));
@@ -118,7 +121,6 @@ function Game() {
   const [selection, set] = useState(fresh),
     [now, clock] = useState(Date.now),
     [started, start] = useState(false),
-    [revealing, reveal] = useState(false),
     [receipt, setReceipt] = useState("");
   const [rendered, setRendered] = useState(false),
     [failed, setFailed] = useState(false);
@@ -130,7 +132,7 @@ function Game() {
   const flat = failed || prefs.Graphics === "2D";
   const [checking, showScan] = useState(false);
   const [celebrating, celebrate] = useState(false);
-  const [opening, open] = useState(true);
+
   const [skip, setSkip] = useState(() => {
     try {
       return localStorage.getItem("wi:skip") === "1";
@@ -138,7 +140,10 @@ function Game() {
       return false;
     }
   });
-  const [result, setResult] = useState("");
+  const introPending = useRef(true);
+  const submitted = useRef<{ tile: number; turn: number } | undefined>(
+    undefined,
+  );
   const [epoch, deal] = useState(0);
   const [former, setFormer] = useState<Snapshot>();
   const prev = useRef<Snapshot | undefined>(undefined),
@@ -151,9 +156,29 @@ function Game() {
     collapse = s?.phase === 2;
   const { audio, music, toggleEffects, toggleMusic, sound } =
     useSound(collapse);
-  const { view, frame, camera, gestures } = useCamera(!modal, () =>
-    set(fresh()),
-  );
+  const {
+    frame: contest,
+    present,
+    answer,
+    resetDuel,
+  } = useDuel(engine, setSnap, sound);
+  const replace =
+    contest?.step === "prompt" && contest.prompt.stage === 5
+      ? contest.prompt
+      : undefined;
+  const economy = snap?.practice;
+  const cinema = prefs.Cinematics === "On" && !reduced && !flat;
+  const { shot, play } = useSequence(practice && !!modal, advance);
+  const { act } = shot;
+  const revealing = act === "reveal" || act === "recap";
+  const transition = act !== "play" && act !== "brief";
+  const canMove =
+    !!snap && !flat && rendered && !transition && !modal && !contest;
+  const { view, frame, camera, gestures } = useCamera(canMove, () => {
+    if (!modal && !contest) set(fresh());
+  });
+  const loading = practice && !flat && !rendered;
+  const finished = done && !transition;
   const alive = !!s && seat >= 0 && active(s.alive, seat),
     locked = !!snap && seat >= 0 && active(snap.locked, seat);
   const remaining = snap
@@ -165,7 +190,9 @@ function Game() {
     !locked &&
     !done &&
     !busy &&
-    !(revealing && practice) &&
+    !contest &&
+    !transition &&
+    !loading &&
     (!clockOn || remaining > 0);
   const credits = s?.credits[seat] ?? 0;
   const legal =
@@ -242,15 +269,17 @@ function Game() {
     };
   }, [modal]);
   function restartScene() {
+    resetDuel();
+    camera();
     showScan(false);
     celebrate(false);
-    setResult("");
+    introPending.current = true;
+    submitted.current = undefined;
     prev.current = undefined;
     last.current = 0;
     setFormer(undefined);
-    reveal(false);
+    play("play");
     setRendered(false);
-    view.current = preset();
     deal((d) => d + 1);
   }
   function announce(text: string) {
@@ -269,11 +298,6 @@ function Game() {
     }
   }
   useEffect(() => {
-    if (!result) return;
-    const timer = setTimeout(() => setResult(""), 2100);
-    return () => clearTimeout(timer);
-  }, [result, s?.turn]);
-  useEffect(() => {
     if (!celebrating) return;
     const timer = setTimeout(() => celebrate(false), reduced ? 800 : 4500);
     return () => clearTimeout(timer);
@@ -283,9 +307,7 @@ function Game() {
     const timer = setTimeout(() => showScan(false), reduced ? 1700 : 2900);
     return () => clearTimeout(timer);
   }, [checking]);
-  useEffect(() => {
-    if (modal !== "welcome") open(false);
-  }, [modal]);
+
   function reset(g: Practice) {
     engine.current = g;
     restartScene();
@@ -307,11 +329,9 @@ function Game() {
         reset(g);
         if (!match) {
           if (!skip) {
-            open(true);
             setModal("welcome");
-          } else open(false);
+          }
         } else {
-          open(false);
           location.hash = match;
           setModal("devnet");
         }
@@ -327,70 +347,115 @@ function Game() {
     const id = setTimeout(() => setNotice(""), 6500);
     return () => clearTimeout(id);
   }, [notice]);
-  useEffect(() => {
+
+  useLayoutEffect(() => {
+    if (
+      !practice ||
+      !snap ||
+      !introPending.current ||
+      modal ||
+      loading ||
+      snap.history.length ||
+      started
+    )
+      return;
+    introPending.current = false;
+    if (cinema) play("opening", 5.6);
+  }, [epoch, practice, modal, loading, started, snap?.history.length]);
+
+  // A resolved turn is immutable. Keep its previous state for all visual
+  // beats, even when the network refreshes the same turn during the recap.
+  useLayoutEffect(() => {
     const prior = prev.current;
     prev.current = snap;
     if (!snap || !prior || snap.history.length !== last.current + 1) {
       last.current = snap?.history.length ?? 0;
-      reveal(false);
+      if (!snap || prior) play("play");
       set(fresh());
       return;
     }
     last.current = snap.history.length;
     set(fresh());
     setFormer(prior);
-    // Never play through missed turns or delay a live decision.
-    const animate =
-      practice || done || !alive || snap.deadline > Date.now() + 6000;
-    if (!animate)
-      setResult(
-        lastRound?.eliminated
-          ? seats
-              .filter((i) => active(lastRound.eliminated, i))
-              .map(who)
-              .join(", ") + " eliminated"
-          : "All survived",
-      );
-    if (done) celebrate(true);
-    reveal(animate);
-    sound(
-      done
-        ? "win"
-        : collapse && prior.s.phase === 1
-          ? "collapse"
-          : lastRound?.red
-            ? "out"
-            : lastRound?.green
-              ? "reward"
-              : "safe",
-    );
-    if (!animate) return;
-    const engineAtStart = engine.current;
-    const timer = setTimeout(
-      () => {
-        reveal(false);
-        if (
-          practice &&
-          engineAtStart &&
-          engineAtStart === engine.current &&
-          !done
-        ) {
-          engineAtStart.deadline = Date.now() + 30000;
-          setSnap(engineAtStart.read());
-          clock(Date.now());
-        }
-      },
-      reduced ? 300 : 1900,
-    );
-    return () => clearTimeout(timer);
+    showScan(false);
+    if (!practice && alive && !done) {
+      // Devnet starts its next deadline immediately. Leave every control live.
+      play("brief", 6);
+      sound(lastRound?.red ? "out" : "safe");
+    } else play("reveal", reduced ? 0.45 : 4.8);
   }, [epoch, snap?.history.length]);
+
   useEffect(() => {
-    if (!practice || !engine.current || !s || done || revealing || modal)
+    if (shot.pause != null) return;
+    const cue =
+      act === "reveal"
+        ? lastRound?.red
+          ? "out"
+          : lastRound?.green
+            ? "reward"
+            : "safe"
+        : act === "flight" || act === "opening"
+          ? "summon"
+          : null;
+    if (!cue) return;
+    const timing =
+      act === "reveal" ? (reduced ? 0 : 1550) : act === "flight" ? 5100 : 3300;
+    if (timing && performance.now() - shot.start > timing + 100) return;
+    const id = setTimeout(
+      () => sound(cue),
+      Math.max(0, shot.start + timing - performance.now()),
+    );
+    return () => clearTimeout(id);
+  }, [shot, audio]);
+  useEffect(() => {
+    if (act !== "reveal" || reduced || !lastRound?.red || shot.pause != null)
+      return;
+    const at = shot.start + 3090 - performance.now();
+    if (at < 0) return;
+    const timer = setTimeout(() => sound("fall"), at);
+    return () => clearTimeout(timer);
+  }, [shot, audio, reduced]);
+  function advance(stage: Act) {
+    if (stage === "reveal") {
+      play(
+        "recap",
+        lastRound && intactTiles(lastRound.eliminated).length >= 3 ? 8 : 6,
+      );
+      return;
+    }
+    if (stage === "recap" && !done && cinema) {
+      play("flight", 7.2);
+      sound("wind");
+      return;
+    }
+    play("play");
+    if (stage === "opening" || stage === "brief") return;
+    if (done) {
+      celebrate(true);
+      sound("win");
+    } else if (practice && engine.current) {
+      engine.current.deadline = Date.now() + 30000;
+      setSnap(engine.current.read());
+      clock(Date.now());
+      if (collapse && former?.s.phase === 1) sound("collapse");
+    }
+  }
+  useEffect(() => {
+    if (
+      !practice ||
+      !engine.current ||
+      !s ||
+      done ||
+      transition ||
+      modal ||
+      contest
+    )
       return;
     if (!alive || (started && remaining === 0)) {
       const id = setTimeout(
         () => {
           if (engine.current) {
+            submitted.current = undefined;
             setSnap(engine.current.run(3, new Uint8Array()));
             clock(Date.now());
           }
@@ -399,9 +464,18 @@ function Game() {
       );
       return () => clearTimeout(id);
     }
-  }, [practice, s?.turn, started, alive, remaining, revealing, modal]);
+  }, [
+    practice,
+    s?.turn,
+    started,
+    alive,
+    remaining,
+    transition,
+    modal,
+    contest,
+  ]);
   useEffect(() => {
-    if (!practice || !started || !modal || revealing) return;
+    if (!practice || !started || !modal || transition) return;
     const current = engine.current,
       at = Date.now();
     return () => {
@@ -411,7 +485,7 @@ function Game() {
         clock(Date.now());
       }
     };
-  }, [modal, revealing]);
+  }, [modal, transition, started, practice]);
   useEffect(() => {
     if (!client || practice) return;
     let stop = false;
@@ -453,7 +527,6 @@ function Game() {
     };
   }, [client, practice]);
   function begin() {
-    if (!practice && revealing) reveal(false);
     if (practice && !started && engine.current) {
       engine.current.deadline = Date.now() + 30000;
       setSnap(engine.current.read());
@@ -489,6 +562,7 @@ function Game() {
     );
   }
   function enter(c: Client) {
+    start(false);
     engine.current = null;
     restartScene();
     last.current = 0;
@@ -517,6 +591,10 @@ function Game() {
     return Math.min(2, Math.floor(t / 5)) * 5 + Math.min(t % 5, 3);
   }
   function choose(t: number) {
+    if (replace) {
+      if (active(replace.legal, t)) answer(t);
+      return;
+    }
     if (!valid || !snap || !s) return;
     begin();
     sound(radar ? "scan" : "choose");
@@ -545,15 +623,24 @@ function Game() {
   }
   function lock() {
     if (!valid || !s) return;
-    sound("lock");
     void task("Locking", async () => {
       const data = collapse
         ? [dest, target, ...Array(19).fill(0)]
         : [...rank(s.intact, pick), bid];
+      submitted.current = pick.length
+        ? { tile: pick[0], turn: s.turn }
+        : undefined;
       if (practice) {
-        setSnap(engine.current!.run(2, Uint8Array.from(data)));
+        const next = engine.current!.run(2, Uint8Array.from(data));
+        if (next.practice?.prompt) {
+          set(fresh());
+          showScan(false);
+        }
+        if (!next.practice?.prompt) sound("lock");
+        present(next);
         clock(Date.now());
       } else {
+        sound("lock");
         if (collapse) await client!.cast(seat, s.turn, dest, target);
         else await client!.land(seat, s.turn, s.intact, bid, pick);
         setSnap((await readLive(client!)).snap);
@@ -582,45 +669,48 @@ function Game() {
               : pick.length
                 ? "Select extra tiles to rank your fallbacks"
                 : "Choose a tile to place your wizard";
-  const guidance = done
-    ? alive
-      ? "The crown is yours!"
-      : "A fine flight, wizard."
-    : revealing
-      ? lastRound?.red
-        ? "Watch the red wave!"
-        : lastRound?.green
-          ? "An emerald reward!"
-          : "Safe for another round!"
-      : !alive
-        ? "Let’s watch the survivors."
-        : locked
-          ? "Your move is sealed."
-          : radar
-            ? "Pick a 2 × 2 area to scan."
-            : checking && snap?.scan
-              ? snap.scan.found
-                ? "There’s red in that area!"
-                : "No red in this scan."
-              : collapse
-                ? dest < 0
-                  ? "Brooms out! Choose a hover spot."
-                  : holdOnly
-                    ? "Out of range! Hold or move."
-                    : credits
-                      ? "Smash a tile or hold."
-                      : "Choose a tile to smash."
-                : modal === "welcome"
-                  ? "First flight? I’ll guide you."
-                  : !started && practice
-                    ? "Welcome, wizard! Pick your first tile."
-                    : !pick.length
-                      ? "Choose your landing."
-                      : pick.length === 1
-                        ? "Add backups, or lock it in."
-                        : "Ready? Seal your choices.";
-  const counts = done ? [5, 4, 11] : prices(snap?.history ?? []);
+  const guidance =
+    act === "reveal"
+      ? former?.s.phase === 2
+        ? "Each red wave takes the nearest wizard."
+        : "Watch the stones beneath each wizard."
+      : done
+        ? alive
+          ? "The crown is yours!"
+          : "A fine flight, wizard."
+        : started && remaining <= 5 && alive && !locked
+          ? "Time is running out. Seal your move!"
+          : !alive
+            ? "Let’s watch the survivors."
+            : locked
+              ? "Your move is sealed."
+              : radar
+                ? "Pick a 2 × 2 area to scan."
+                : checking && snap?.scan
+                  ? snap.scan.found
+                    ? "There’s red in that area!"
+                    : "No red in this scan."
+                  : collapse
+                    ? dest < 0
+                      ? "Brooms out! Choose a hover spot."
+                      : holdOnly
+                        ? "Out of range! Hold or move."
+                        : credits
+                          ? "Smash a tile or hold."
+                          : "Choose a tile to smash."
+                    : modal === "welcome"
+                      ? "First flight? I’ll guide you."
+                      : !started && practice
+                        ? "Choose a tile. Land on red and you fall!"
+                        : !pick.length
+                          ? "Pick an unbroken stone. Red eliminates you."
+                          : pick.length === 1
+                            ? "Add backups, or lock it in."
+                            : "Ready? Seal your choices.";
+  const display = revealing && former ? former : snap;
+  const counts = finished ? [5, 4, 11] : prices(display?.history ?? []);
   const spent = snap?.history ?? [];
+  const firstWave = firstCollapse(spent);
   const selected = collapse ? target >= 0 : pick.length > 0;
   const callToAction = locked
     ? "Move locked"
@@ -633,17 +723,45 @@ function Game() {
         : "Lock in";
   return (
     <main
+      data-act={act}
       className={[
         flat || !rendered ? "flat" : "space",
-        collapse ? "storm" : "",
-        done ? "won" : "",
+        display?.s.phase === 2 ? "storm" : "",
+        finished ? "won" : "",
         reduced ? "reduced" : "",
         inRoom ? "room" : "",
-        revealing ? "revealing" : "",
+        transition ? "revealing" : "",
+        replace ? "replacing" : "",
+        act === "opening" || act === "flight" ? "travelling" : "",
         practice ? "practice" : "live",
-        "turn" + Math.min(4, s?.turn ?? 1),
+        "turn" + Math.min(4, display?.s.turn ?? 1),
       ].join(" ")}
     >
+      {contest && (
+        <Duel
+          key={contest.step + contest.prompt.stage}
+          frame={contest}
+          answer={answer}
+          who={who}
+          avatar={avatar}
+        />
+      )}
+      {snap && (
+        <Interlude
+          key={act}
+          shot={shot}
+          snap={snap}
+          previous={former}
+          who={who}
+          avatar={avatar}
+          primary={
+            submitted.current?.turn === former?.s.turn
+              ? submitted.current?.tile
+              : undefined
+          }
+          skip={() => play("play")}
+        />
+      )}
       {celebrating && !reduced && (
         <div aria-hidden className="fireworks">
           {[0, 1, 2, 3, 4].map((n) => (
@@ -670,14 +788,18 @@ function Game() {
             target={target}
             radar={radar}
             hover={hover}
-            legal={legal.flatMap((m) =>
-              dest < 0 ? [m.dest] : m.dest === dest ? [m.target] : [],
-            )}
+            legal={
+              replace
+                ? intactTiles(replace.legal)
+                : legal.flatMap((m) =>
+                    dest < 0 ? [m.dest] : m.dest === dest ? [m.target] : [],
+                  )
+            }
             order={seats.map(avatar)}
             revealing={revealing}
             reduced={reduced}
             quality={prefs.Graphics}
-            cinematic={prefs.Cinematics === "On" && practice}
+            shot={shot}
             view={view}
             frame={frame}
             ready={() => setRendered(true)}
@@ -689,7 +811,7 @@ function Game() {
         </React.Suspense>
       )}
 
-      <header>
+      <header inert={!!contest}>
         <button className="brand" onClick={() => setModal("rules")}>
           <MoonStar />
           Wizard Island
@@ -731,16 +853,16 @@ function Game() {
           </button>
         </div>
       </header>
-      <div className="playarea">
+      <div className="playarea" inert={!!contest && !replace}>
         <section className="intro">
           <span>✦</span>
           {!done && !inRoom && (
             <>
-              Round {revealing && former ? former.s.turn : (s?.turn ?? 1)}
+              Round {display?.s.turn ?? 1}
               <i />{" "}
             </>
           )}
-          {collapse
+          {display?.s.phase === 2
             ? "Collapse"
             : done
               ? "Victory"
@@ -748,76 +870,65 @@ function Game() {
                 ? "Match lobby"
                 : "Landing"}
           {!done && !inRoom && (
-            <b className={clockOn && remaining <= 8 ? "urgent" : ""}>
-              {clockOn && (!revealing || !practice) ? remaining : 30}s
+            <b
+              className={
+                clockOn && !transition && remaining <= 5 ? "urgent" : ""
+              }
+            >
+              {clockOn && !transition ? remaining : 30}s
             </b>
           )}
         </section>
         <aside className="pool" aria-label="Spell pool placeholder">
-          <strong>Spell pool</strong>
+          <strong>{economy ? "Future spells" : "Spell pool"}</strong>
           <div>
             <i />
             <i />
             <i />
           </div>
+          {economy && (
+            <span className="future">{economy.price} credits each</span>
+          )}
         </aside>
         {snap && !inRoom && (
           <>
             <Guide
-              key={modal === "welcome" ? "welcome" : "play"}
+              key={modal === "welcome" ? "welcome" : act}
               mode={prefs.Guidance}
               help={() => setModal("rules")}
-              essential={collapse || radar || !started || done}
+              essential={collapse || radar || !started || done || revealing}
               expression={
-                (done && alive) ||
+                (finished && alive) ||
                 (revealing && lastRound?.green && !lastRound.red)
                   ? 1
                   : done || !alive || (revealing && lastRound?.red)
                     ? 2
-                    : checking || radar || locked
+                    : checking || radar || locked || (started && remaining <= 5)
                       ? 3
                       : 0
               }
               message={guidance}
             />
-            {!flat && rendered && (
-              <div className="camera">
-                {[Orbit, Grid2X2, Clapperboard, Compass].map((Icon, j) => (
-                  <button
-                    key={j}
-                    title={
-                      [
-                        "Adventure (1)",
-                        "Tactical (2)",
-                        "Cinematic (3)",
-                        "Reset (R)",
-                      ][j]
-                    }
-                    aria-label={
-                      ["Adventure", "Tactical", "Cinematic", "Reset camera"][j]
-                    }
-                    onClick={() => camera(j + 1)}
-                  >
-                    <Icon />
-                  </button>
-                ))}
-              </div>
-            )}
-            {!opening && !done && !revealing && !result && (
-              <div
-                className="roundBanner"
-                key={epoch + "-" + s?.turn}
-                role="status"
-              >
-                {intactTiles(s!.alive).length === 2
-                  ? "The Last Duel"
-                  : collapse
-                    ? "Island collapse"
-                    : "Round " + s?.turn}
-                <small>
-                  {intactTiles(s!.intact).length} tiles ·{" "}
-                  {intactTiles(s!.alive).length} wizards
-                </small>
+            {canMove && (
+              <div className="camera" role="group" aria-label="Board camera">
+                {[Orbit, Grid2X2, Clapperboard, Compass].map((Icon, j) => {
+                  const label = [
+                    "Adventure",
+                    "Tactical",
+                    "Cinematic",
+                    "Reset camera",
+                  ][j];
+                  return (
+                    <button
+                      key={label}
+                      aria-label={label}
+                      title={label + " (" + (j === 3 ? "R" : j + 1) + ")"}
+                      onClick={() => camera(j + 1)}
+                    >
+                      <Icon />
+                    </button>
+                  );
+                })}
               </div>
             )}
             {checking && snap.scan && (
@@ -825,23 +936,6 @@ function Game() {
                 <ScanLine /> {tileName(snap.scan.origin)}–
                 {tileName(snap.scan.origin + 6)} ·{" "}
                 {snap.scan.found ? "Red detected" : "No red found"}
-              </div>
-            )}
-            {result && (
-              <div role="status" className="result">
-                {result}
-              </div>
-            )}
-            {revealing && lastRound && (
-              <div className="result" role="status">
-                {lastRound.eliminated
-                  ? seats
-                      .filter((i) => active(lastRound.eliminated, i))
-                      .map(who)
-                      .join(", ") + " eliminated"
-                  : lastRound.green
-                    ? "Emerald reward"
-                    : "All survived"}
               </div>
             )}
           </>
@@ -870,6 +964,13 @@ function Game() {
                   (i === seat ? " (you)" : "") +
                   (s && !active(s.alive, i) ? " eliminated" : "")
                 }
+                title={
+                  economy
+                    ? (s?.credits[i] ?? 0) +
+                      " credits · " +
+                      arsenal(economy.hands[i])
+                    : undefined
+                }
                 className={
                   "member " +
                   (i === seat ? "me " : "") +
@@ -892,7 +993,7 @@ function Game() {
                   <span className="pips">
                     {s && !active(s.alive, i)
                       ? "Eliminated"
-                      : [0, 1, 2].map((p) => (
+                      : Array.from({ length: economy?.cap ?? 3 }, (_, p) => (
                           <i
                             className={p < (s?.credits[i] ?? 3) ? "on" : ""}
                             key={p}
@@ -967,11 +1068,7 @@ function Game() {
               </section>
             ) : (
               <>
-                <div
-                  className="gridFrame"
-                  ref={frame}
-                  {...(rendered && !flat ? gestures : {})}
-                >
+                <div className="gridFrame" ref={frame} {...gestures}>
                   {"ABCDE1234".split("").map((k) => (
                     <span aria-hidden key={k} className="axis">
                       {k}
@@ -986,27 +1083,29 @@ function Game() {
                     {tiles.map((t) => {
                       const open = s ? active(s.intact, t) : true;
                       const old = spent.find((o) => active(o.spent, t));
-                      const color = snap?.board
-                        ? snap.board[t]
-                        : old
-                          ? active(old.red, t)
-                            ? 1
-                            : active(old.green, t)
-                              ? 2
-                              : 0
-                          : -1;
+                      const color =
+                        finished && snap?.board
+                          ? snap.board[t]
+                          : old
+                            ? active(old.red, t)
+                              ? 1
+                              : active(old.green, t)
+                                ? 2
+                                : 0
+                            : -1;
                       const order = pick.indexOf(t);
                       const within =
                         radar &&
                         hover >= 0 &&
                         [0, 1, 5, 6].includes(t - region(hover));
-                      const available =
-                        collapse &&
-                        legal.some((m) =>
-                          dest < 0
-                            ? m.dest === t
-                            : m.dest === dest && m.target === t,
-                        );
+                      const available = replace
+                        ? active(replace.legal, t)
+                        : collapse &&
+                          legal.some((m) =>
+                            dest < 0
+                              ? m.dest === t
+                              : m.dest === dest && m.target === t,
+                          );
                       const scanned =
                         checking &&
                         snap?.scan &&
@@ -1027,6 +1126,11 @@ function Game() {
                           aria-label={
                             tileName(t) +
                             (open ? " intact" : " spent") +
+                            (replace && open
+                              ? available
+                                ? " available"
+                                : " reserved"
+                              : "") +
                             (color >= 0 ? " " + label[color] : "")
                           }
                           aria-pressed={highlighted}
@@ -1048,8 +1152,10 @@ function Game() {
                             order > 0 ? "fallback" : "",
                           ].join(" ")}
                           disabled={
-                            !valid ||
-                            (!radar && (collapse ? !available : !open))
+                            replace
+                              ? !available
+                              : !valid ||
+                                (!radar && (collapse ? !available : !open))
                           }
                           onMouseEnter={() => set((v) => ({ ...v, hover: t }))}
                           onMouseLeave={() => set((v) => ({ ...v, hover: -1 }))}
@@ -1059,7 +1165,9 @@ function Game() {
                             <span className="rowLabel">{1 + t / 5}</span>
                           )}
                           <span className="marker">
-                            {order > 0 ? (
+                            {replace && open && !available ? (
+                              <LockKeyhole />
+                            ) : order > 0 ? (
                               order + 1
                             ) : t === target ? (
                               <Target />
@@ -1122,7 +1230,8 @@ function Game() {
           </section>
           <aside
             className={
-              "panel controls " + (done ? "results" : inRoom ? "match" : "bar")
+              "panel controls " +
+              (finished ? "results" : inRoom ? "match" : "bar")
             }
           >
             {!done && !inRoom && (
@@ -1149,7 +1258,7 @@ function Game() {
                       : text}
               </div>
             )}
-            {done ? (
+            {finished ? (
               <>
                 <Crown className="crown" />
                 <h2>{who(intactTiles(s!.alive)[0])} wins</h2>
@@ -1217,7 +1326,11 @@ function Game() {
                     Your turn
                   </div>
                   <strong
-                    className={clockOn && remaining <= 8 ? "urgent" : "timer"}
+                    className={
+                      clockOn && !transition && remaining <= 5
+                        ? "urgent"
+                        : "timer"
+                    }
                   >
                     {clockOn ? remaining : 30}s
                   </strong>
@@ -1229,7 +1342,16 @@ function Game() {
                 </div>
                 <button
                   className={"spell " + (radar ? "casting" : "")}
-                  disabled={!valid || !!snap?.scan}
+                  disabled={
+                    !valid || !!snap?.scan || credits < (economy?.price ?? 0)
+                  }
+                  title={
+                    economy
+                      ? "Radar · once per match · " +
+                        economy.price +
+                        " credits on scan"
+                      : undefined
+                  }
                   onClick={() => {
                     begin();
                     set({ ...selection, radar: !radar });
@@ -1245,11 +1367,31 @@ function Game() {
                         ? "Private clue"
                         : radar
                           ? "Cancel scan"
-                          : "Scan 2 × 2"}
+                          : economy
+                            ? credits < economy.price
+                              ? "Need " + economy.price + " credits"
+                              : "Scan · " + economy.price + " credits"
+                            : "Scan 2 × 2"}
                     </small>
                   </div>
                   <em>{snap?.scan ? "0" : "1"}/1</em>
                 </button>
+                {economy && (
+                  <div
+                    className="creditReadout"
+                    title="Survive a round to gain one credit"
+                  >
+                    <Coins />
+                    <div>
+                      <b>
+                        {credits} / {economy.cap} credits
+                      </b>
+                      <small>
+                        {collapse ? "Hold costs 1" : "Duels are free"}
+                      </small>
+                    </div>
+                  </div>
+                )}
                 {snap?.scan && (
                   <p className="clue">
                     <LockKeyhole />
@@ -1276,29 +1418,31 @@ function Game() {
                           : "Auto"}
                       </strong>
                     </div>
-                    <div className="infoLine bid">
-                      <span>Sealed bid</span>
-                      <div className="counter">
-                        <button
-                          aria-label="Lower bid"
-                          disabled={!valid || bid === 0}
-                          onClick={() => set({ ...selection, bid: bid - 1 })}
-                        >
-                          <Minus />
-                        </button>
-                        <span key={bid}>{bid}</span>
-                        <button
-                          aria-label="Raise bid"
-                          disabled={!valid || bid >= credits}
-                          onClick={() => {
-                            sound();
-                            set({ ...selection, bid: bid + 1 });
-                          }}
-                        >
-                          <Plus />
-                        </button>
+                    {!practice && (
+                      <div className="infoLine bid">
+                        <span>Sealed bid</span>
+                        <div className="counter">
+                          <button
+                            aria-label="Lower bid"
+                            disabled={!valid || bid === 0}
+                            onClick={() => set({ ...selection, bid: bid - 1 })}
+                          >
+                            <Minus />
+                          </button>
+                          <span key={bid}>{bid}</span>
+                          <button
+                            aria-label="Raise bid"
+                            disabled={!valid || bid >= credits}
+                            onClick={() => {
+                              sound();
+                              set({ ...selection, bid: bid + 1 });
+                            }}
+                          >
+                            <Plus />
+                          </button>
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </>
                 ) : (
                   <>
@@ -1480,10 +1624,35 @@ function Game() {
                 <h2>How to play</h2>
                 <p>
                   Outlast five wizards on one hidden island. Pick a tile, then
-                  rank optional fallbacks. Unranked tiles fill in row order. The
-                  highest bid wins a contested tile and pays the bid. Equal bids
-                  use the match seed.
+                  rank optional fallbacks. Unranked tiles fill in row order.
                 </p>
+                {practice ? (
+                  <>
+                    <p>
+                      <b>Contested tile</b> · Retreat (Q) or duel (E) within 3
+                      seconds. Silence means retreat. Pick a new lit tile in 5
+                      seconds or take your first free backup. Another clash
+                      forces a duel.
+                    </p>
+                    <p>
+                      <b>Free duels</b> · A lone defender keeps the tile.
+                      Otherwise choose a sword in 5 seconds (keys 1–5). Timeouts
+                      use your weakest. Each sword plays once per match. Highest
+                      wins. Tied leaders draw unique runes, highest wins. Others
+                      land on free backups.
+                    </p>
+                    <p>
+                      <b>Credits</b> · Start with 3. Gain 1 per survived round,
+                      up to {economy?.cap}. Radar costs {economy?.price}{" "}
+                      credits. The three future spell slots are inactive.
+                    </p>
+                  </>
+                ) : (
+                  <p>
+                    Devnet v1 uses sealed bids. The highest bid wins a contested
+                    tile and pays the bid. Equal bids use the match seed.
+                  </p>
+                )}
                 <p>
                   Red eliminates you. Grey keeps your stake. Green splits the
                   pot, including stakes lost this turn. Earned winnings survive
@@ -1535,12 +1704,40 @@ function Game() {
             {modal === "roster" && (
               <>
                 <h2>Wizards</h2>
-                {seats.map((i) => (
-                  <p className="infoLine" key={i}>
-                    {who(i)}
-                    <strong>{number(s?.earned[i] ?? 0)} SOL</strong>
-                  </p>
-                ))}
+                {economy ? (
+                  <>
+                    <div className="armory heading">
+                      <span>Wizard</span>
+                      <span>Swords left</span>
+                      <span>Earned</span>
+                    </div>
+                    {seats.map((i) => (
+                      <div className="armory" key={i}>
+                        <div className="armoryName">
+                          <Portrait index={avatar(i)} />
+                          <div>
+                            <b>{who(i)}</b>
+                            <small>
+                              {active(s!.alive, i)
+                                ? s!.credits[i] +
+                                  (s!.credits[i] === 1 ? " credit" : " credits")
+                                : "Eliminated"}
+                            </small>
+                          </div>
+                        </div>
+                        <Hand hand={economy.hands[i]} />
+                        <span>{number(s!.earned[i])} SOL</span>
+                      </div>
+                    ))}
+                  </>
+                ) : (
+                  seats.map((i) => (
+                    <p className="infoLine" key={i}>
+                      {who(i)}
+                      <strong>{number(s?.earned[i] ?? 0)} SOL</strong>
+                    </p>
+                  ))
+                )}
                 <p>
                   {practice
                     ? "Practice balances only."
@@ -1572,10 +1769,13 @@ function Game() {
                       ? "Out · " +
                         seats
                           .filter((j) => active(r.eliminated, j))
-                          .map(who)
-                          .join(", ")
+                          .map(
+                            (j) => who(j) + " · " + cause(r, j, i >= firstWave),
+                          )
+                          .join(" · ")
                       : "All survived"}
                     {r.tied ? " · Demo tie" : ""}
+                    {snap && <DuelLog snap={snap} index={i} who={who} />}
                   </p>
                 ))}
               </>
@@ -1583,6 +1783,10 @@ function Game() {
             {modal === "devnet" && (
               <>
                 <h2>Solana devnet</h2>
+                <p>
+                  Devnet v1 uses sealed bids. Sword duels are available in
+                  Practice.
+                </p>
                 <p>
                   Six wallets stake 0.01 devnet SOL each. Network fees and match
                   rent are separate. Keep this browser available until your

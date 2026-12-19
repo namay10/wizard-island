@@ -1,0 +1,547 @@
+.duelVeil {
+  position: absolute;
+  inset: 0;
+  z-index: 14;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at 50% 43%, #48173952, #100a21ba);
+  backdrop-filter: blur(5px);
+  perspective: 90rem;
+}
+.duelPanel,
+.repick {
+  text-align: center;
+  background:
+    radial-gradient(ellipse at 50% 0%, #883e6377, transparent 62%),
+    linear-gradient(165deg, #342237fa, #151024fa 80%);
+  border: 1px solid #ffd493;
+  box-shadow:
+    0 1.6rem 5rem #10081ead,
+    inset 0 0 0 4px #211328,
+    inset 0 0 0 5px #c0875877,
+    inset 0 0 3rem #8e446444;
+  border-radius: 1.6rem;
+  padding: 2.5rem 2.75rem 1.65rem;
+  position: relative;
+  outline: 0;
+  min-width: 32rem;
+  max-width: 94vw;
+}
+.duelPanel {
+  animation: arrive 0.22s ease-out both;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(0.65rem) scale(0.98);
+  }
+}
+.duelPanel h2 {
+  font:
+    700 2.1rem "Cinzel",
+    serif;
+  margin: 0.3rem 0 0.4rem;
+  color: #fff1d6;
+}
+.duelEyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.23em;
+  font-size: 0.79rem;
+  color: #ffce89;
+  font-weight: 800;
+}
+.duelRune {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translate(-50%, -55%) rotate(45deg);
+  display: grid;
+  place-items: center;
+  width: 3.3rem;
+  height: 3.3rem;
+  background: linear-gradient(120deg, #8c455e, #32172e 65%);
+  color: #ffe29f;
+  border: 1px solid #ffd587;
+  border-radius: 0.6rem;
+  box-shadow:
+    var(--shadow),
+    0 0 1.4rem #ff987957;
+}
+.duelRune svg {
+  transform: rotate(-45deg);
+  width: 1.95rem;
+  height: 1.95rem;
+}
+.duelPanel p,
+.repick span {
+  font-size: 0.94rem;
+  color: #efd9e9;
+}
+.duelPanel p {
+  margin-top: 1.35rem;
+}
+.clashTimer {
+  width: 100%;
+  height: 4px;
+  margin: 1.25rem auto;
+  background: #fee69325;
+  border-radius: 3px;
+  position: relative;
+}
+.clashTimer i {
+  display: block;
+  background: linear-gradient(90deg, #e574a7, #ffda87);
+  transform-origin: left;
+  box-shadow: 0 0 9px #ffb0689e;
+  border-radius: inherit;
+  height: 100%;
+  transition: transform 50ms linear;
+}
+.clashTimer span {
+  position: absolute;
+  right: -1px;
+  top: 50%;
+  transform: translate(0, -50%);
+  background: #301a32;
+  border: 1px solid #f1b662;
+  border-radius: 50%;
+  width: 2.5rem;
+  height: 2.5rem;
+  display: grid;
+  place-items: center;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #ffdf97;
+}
+.opponents,
+.opponents span,
+.choices,
+.swordRow,
+.bladeCard span,
+.soloClaim {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.96rem;
+}
+.opponents {
+  margin: 1.6rem auto 1.4rem;
+}
+.opponents span,
+.bladeCard span {
+  gap: 0.5rem;
+  font-size: 0.95rem;
+}
+.opponents .face,
+.bladeCard .face {
+  width: 2.3rem;
+}
+.choices button {
+  flex: 1;
+  min-width: 14rem;
+  gap: 0.75rem;
+  border-radius: 0.9rem;
+  border: 1px solid #b2aac4;
+  background: linear-gradient(150deg, #574968, #2f253f);
+  padding: 1.1rem;
+  text-align: left;
+  box-shadow: var(--shadow);
+}
+.choices button:last-child {
+  background: linear-gradient(145deg, #ab4d71, #662c4b);
+  border-color: #ffc582;
+}
+.choices button svg {
+  width: 1.85rem;
+  height: 1.85rem;
+  color: #ffe1a4;
+}
+.choices button span {
+  font: 700 1.44rem var(--serif);
+  flex: 1;
+}
+.choices small {
+  display: block;
+  font: 600 0.86rem "Manrope Variable";
+  margin-top: 0.22rem;
+  color: #fff1e7;
+}
+.choices kbd {
+  border: 1px solid #ffe8b57d;
+  border-radius: 0.35rem;
+  font: 700 0.86rem "Manrope Variable";
+  padding: 0.18rem 0.4rem;
+}
+.swordRow {
+  align-items: stretch;
+  margin-top: 1.4rem;
+  gap: 0.86rem;
+  perspective: 80rem;
+}
+.bladeCard {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-flow: column;
+  align-items: center;
+  justify-content: flex-start;
+  border: 1px solid color-mix(in srgb, var(--jewel) 65%, #62495e);
+  width: 9rem;
+  box-shadow:
+    inset 0 0 0 3px #1b1327,
+    inset 0 0 0 4px #ffe2bb44,
+    inset 0 0 2rem #140819c9,
+    0 0.55rem 1.25rem #07030f60;
+  background: radial-gradient(
+    ellipse at 50% 36%,
+    color-mix(in srgb, var(--jewel) 28%, #281c34),
+    #21172e 76%
+  );
+  color: #fff2d6;
+  border-radius: 0.8rem;
+  padding: 1.03rem 0.45rem 0.7rem;
+  gap: 0.22rem;
+}
+.bladeCard:before,
+.bladeCard:after {
+  content: "";
+  position: absolute;
+  width: 53%;
+  height: 52%;
+  top: 14%;
+  border: 1px solid var(--jewel);
+  border-radius: 50%;
+  opacity: 0.28;
+  transform: rotate(28deg);
+  z-index: -1;
+}
+.bladeCard:after {
+  transform: rotate(-28deg);
+}
+.bladeCard b {
+  position: absolute;
+  left: 0.72rem;
+  top: 0.48rem;
+  font:
+    700 1.38rem Cinzel,
+    serif;
+  color: var(--jewel);
+}
+.blade {
+  height: 10.4rem;
+  width: 6.8rem;
+  filter: drop-shadow(
+    0 0 0.45rem color-mix(in srgb, var(--jewel) 52%, transparent)
+  );
+  transition: transform 0.22s;
+}
+.bladeCard strong {
+  display: grid;
+  place-items: center;
+  font: 600 1.05rem/1.1 var(--serif);
+  min-height: 2.45rem;
+  max-width: 7rem;
+  text-wrap: balance;
+}
+.bladeCard:disabled {
+  filter: grayscale(0.88);
+  opacity: 0.6;
+}
+.bladeCard small {
+  position: absolute;
+  display: flex;
+  gap: 0.2rem;
+  align-items: center;
+  justify-content: center;
+  top: 40%;
+  width: 100%;
+  background: #130b21e8;
+  padding: 0.4rem;
+}
+button.bladeCard:enabled:hover,
+.choices button:hover,
+.bladeCard.victor {
+  transform: translateY(-0.3rem);
+  border-color: #ffdf96;
+  box-shadow:
+    var(--shadow),
+    0 0 1.2rem #ffbf683f;
+}
+button.bladeCard:enabled:hover .blade {
+  transform: translateY(-0.25rem) rotate(8deg);
+}
+.bladeCard.turned {
+  animation: turnBlade 0.76s cubic-bezier(0.38, 0.02, 0.16, 1) both;
+}
+.bladeCard span {
+  width: 92%;
+  border-top: 1px solid #fff3d738;
+  padding-top: 0.7rem;
+  margin: 0.35rem auto 0.1rem;
+}
+.bladeCard.victor {
+  outline: 2px solid #ffd171;
+  outline-offset: 2px;
+}
+.victor span {
+  color: #ffdb87;
+}
+.runeDraw {
+  height: 10.4rem;
+  display: grid;
+  place-items: center;
+  font:
+    700 5rem Cinzel,
+    serif;
+  color: #fff2d4;
+  text-shadow: 0 0 1.25rem var(--jewel);
+}
+.runeDraw ~ strong {
+  color: var(--jewel);
+}
+@keyframes turnBlade {
+  0%,
+  14% {
+    transform: rotateY(-180deg) scale(0.96);
+  }
+  44% {
+    transform: rotateY(-90deg) scale(1.02);
+  }
+  85% {
+    transform: rotateY(6deg) scale(1.02);
+  }
+}
+.clashBack {
+  position: absolute;
+  inset: -2px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at center, #754161, #281932 70%);
+  border: 1px solid #dba575;
+  box-shadow: var(--shadow);
+  border-radius: inherit;
+  color: #ffda93;
+  animation: cardVeil 0.76s steps(1, end) forwards;
+}
+.clashBack svg {
+  width: 3rem;
+  height: 3rem;
+  filter: drop-shadow(0 0 0.5rem #ffb266aa);
+}
+@keyframes cardVeil {
+  0% {
+    opacity: 1;
+  }
+  30%,
+  100% {
+    opacity: 0;
+  }
+}
+.showdown :is(h2, p) {
+  animation: verdictText 0.32s 0.46s ease-out both;
+}
+@keyframes verdictText {
+  from {
+    opacity: 0;
+    transform: translateY(0.45rem);
+  }
+}
+.reduced .clashBack {
+  display: none;
+}
+.showdown .victor {
+  animation:
+    turnBlade 0.76s cubic-bezier(0.38, 0.02, 0.16, 1) both,
+    victorGlow 0.55s 0.58s ease-out both;
+}
+@keyframes victorGlow {
+  from {
+    outline-color: transparent;
+  }
+  45% {
+    box-shadow: 0 0 2rem #fbb75b8a;
+  }
+}
+.recap div[role] > p.creditGain {
+  color: #ffdb99;
+  font-size: 0.93rem;
+}
+
+.soloClaim {
+  margin: 1.45rem auto;
+  font-size: 1.45rem;
+  color: #ffd688;
+}
+.soloClaim .face,
+.soloClaim b {
+  width: 4rem;
+  height: 4rem;
+}
+.soloClaim b {
+  display: grid;
+  place-items: center;
+  border: var(--rim);
+  border-radius: 0.8rem;
+  background: #713b5666;
+}
+.repick {
+  position: absolute;
+  z-index: 8;
+  bottom: 3.5vh;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1.05rem 2.45rem;
+  pointer-events: none;
+}
+.repick strong {
+  font: 700 1.37rem var(--serif);
+}
+.repick .clashTimer {
+  margin: 0.85rem 0;
+}
+.repick .clashTimer span {
+  right: -1.55rem;
+}
+.replacing .tile:disabled .marker:not(:empty) {
+  display: grid;
+  place-items: center;
+  color: #fff3dc;
+  background: #251a35d6;
+  border-radius: 50%;
+  border: 1px solid #e6b39799;
+  width: 2.1rem;
+  height: 2.1rem;
+}
+.replacing
+  :is(.controls, .roster, .intro, .pool, .guide, .legend, header, footer) {
+  visibility: hidden;
+}
+.practice .spell small {
+  display: block;
+  font-size: 0.78rem;
+  color: #d8e9fb;
+}
+.practice .spell div {
+  text-align: left;
+}
+.creditReadout {
+  border-inline: 1px solid #e9b96b70;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0 1.35rem;
+  min-height: 2.8rem;
+}
+.creditReadout svg {
+  color: #ffcd6d;
+}
+.creditReadout b {
+  font: 600 1.22rem var(--serif);
+  color: #ffe1a3;
+}
+.creditReadout small {
+  display: block;
+  font-size: 0.77rem;
+  color: #e5c6d8;
+}
+.pool .future {
+  font-size: 0.78rem;
+  color: #e9ccdf;
+}
+.logEntry {
+  display: block;
+  margin-top: 0.32rem;
+  color: #ffdf9e;
+}
+
+.practice .panel.modal.roster {
+  width: 37rem;
+}
+.armory {
+  display: grid;
+  grid-template-columns: 10rem 1fr 6.4rem;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.95rem;
+  min-height: 4.05rem;
+  border-bottom: 1px solid #ffe1bc25;
+}
+.armory.heading {
+  font-weight: 800;
+  font-size: 0.76rem;
+  min-height: 2.4rem;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: #d9b6d2;
+}
+.armory.heading span:nth-child(2) {
+  text-align: center;
+}
+.armory > span:last-child {
+  text-align: right;
+}
+.armoryName {
+  display: flex;
+  gap: 0.72rem;
+  align-items: center;
+}
+.armoryName .face {
+  width: 2.65rem;
+}
+.armoryName b {
+  font: 700 1.12rem var(--serif);
+  color: #ffdd92;
+}
+.armoryName small {
+  display: block;
+  margin-top: 0.15em;
+  font-size: 0.79rem;
+  color: #ead4e5;
+}
+.hand {
+  display: flex;
+  gap: 0.33rem;
+  justify-content: center;
+}
+.hand span {
+  display: grid;
+  justify-items: center;
+  color: var(--jewel);
+  font-size: 0.78rem;
+}
+.hand .blade {
+  width: 1.76rem;
+  height: 2.04rem;
+  transform: rotate(32deg);
+  filter: none;
+}
+.hand .used {
+  filter: grayscale(1);
+  opacity: 0.38;
+  text-decoration: line-through;
+}
+.reduced :is(.duelPanel, .bladeCard, .blade, .choices button) {
+  animation: none;
+  transition: none;
+}
+.reduced
+  :is(
+    button.bladeCard:enabled:hover,
+    button.bladeCard:enabled:hover .blade,
+    .choices button:hover
+  ) {
+  transform: none;
+}
+
+.practice .legend {
+  top: calc(16.2vh + 8.75rem);
+}
+.replacing.flat .tile:disabled .marker:not(:empty) {
+  top: 50%;
+  left: 50%;
+  z-index: 2;
+}
+.replacing .tile:disabled .marker:not(:empty) {
+  box-shadow: 0 2px 7px #160c23a0;
+}

@@ -1,104 +1,117 @@
 import { useRef, useEffect, type PointerEvent } from "react";
-import type { View } from "./Island.tsx";
 
-export function preset(mode = 1): View {
+const degrees = Math.PI / 180;
+export function preset(mode = 1) {
   return {
-    angle: mode === 3 ? -0.46 : 0,
-    elevation: mode === 2 ? 1.57 : mode === 3 ? 0.46 : 0.8,
+    angle: mode === 2 ? 0 : mode === 3 ? -0.46 : 43 * degrees,
+    elevation:
+      mode === 2 ? Math.PI / 2 - 0.001 : mode === 3 ? 0.51 : 48 * degrees,
     zoom: 1,
     x: 0,
     y: 0,
-    manual: false,
   };
 }
-function between(x: number, a: number, b: number) {
-  return Math.max(a, Math.min(x, b));
-}
+export type View = ReturnType<typeof preset>;
+
+const clamp = (n: number, low: number, high: number) =>
+  Math.max(low, Math.min(n, high));
+
 export function useCamera(enabled: boolean, escape: () => void) {
-  const view = useRef(preset()),
-    frame = useRef<HTMLDivElement>(null);
+  const view = useRef(preset());
+  const frame = useRef<HTMLDivElement>(null);
   const drag = useRef<{
+    id: number;
     x: number;
     y: number;
     pan: boolean;
     start: View;
   } | null>(null);
   const moved = useRef(false);
-  function camera(i: number) {
-    view.current = { ...preset(i), manual: true };
+  function camera(mode = 1) {
+    view.current = preset(mode);
   }
   useEffect(() => {
-    const keys = (e: KeyboardEvent) => {
+    function keys(event: KeyboardEvent) {
       if (
-        !enabled ||
-        e.defaultPrevented ||
-        e.ctrlKey ||
-        e.altKey ||
-        e.metaKey ||
-        e.target instanceof HTMLInputElement
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.metaKey ||
+        event.target instanceof HTMLInputElement ||
+        event.target instanceof HTMLSelectElement
       )
         return;
-      if (e.key === "Escape") {
-        escape();
-        return;
-      }
-      if ("123rR".includes(e.key)) {
-        camera(Number(e.key) || 1);
-      }
-    };
+      if (event.key === "Escape") escape();
+      else if (enabled && /^[123rR]$/.test(event.key))
+        camera(Number(event.key) || 1);
+    }
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
   });
+  useEffect(() => {
+    if (!enabled) {
+      drag.current = null;
+      if (frame.current) delete frame.current.dataset.dragging;
+    }
+  }, [enabled]);
   const gestures = {
-    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
-    onWheel: (e: React.WheelEvent) => {
+    onContextMenu: (event: React.MouseEvent) => event.preventDefault(),
+    onWheel: (event: React.WheelEvent) => {
+      if (event.ctrlKey || event.metaKey) return;
+      const units =
+        event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1;
       const v = view.current;
-      v.manual = true;
-      v.zoom = between(v.zoom * Math.exp(-e.deltaY * 0.001), 0.76, 1.42);
+      v.zoom = clamp(
+        v.zoom * Math.exp(-event.deltaY * units * 0.001),
+        0.72,
+        1.5,
+      );
     },
-    onPointerDownCapture: (e: PointerEvent<HTMLDivElement>) => {
+    onPointerDownCapture: (event: PointerEvent<HTMLDivElement>) => {
+      if (!event.isPrimary || event.button === 1) return;
       moved.current = false;
       drag.current = {
-        x: e.clientX,
-        y: e.clientY,
-        pan: e.button === 2 || e.shiftKey,
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        pan: event.button === 2 || event.shiftKey,
         start: { ...view.current },
       };
     },
-    onPointerMoveCapture: (e: PointerEvent<HTMLDivElement>) => {
-      if (!drag.current || !e.buttons) return;
-      const { x, y, pan, start } = drag.current,
-        dx = e.clientX - x,
-        dy = e.clientY - y;
-      if (!moved.current && Math.hypot(dx, dy) < 6) return;
-      moved.current = true;
-      e.currentTarget.setPointerCapture(e.pointerId);
-      view.current = {
-        ...start,
-        manual: true,
-        ...(pan
-          ? {
-              x: between(start.x + dx / innerWidth, -0.18, 0.18),
-              y: between(start.y + dy / innerHeight, -0.18, 0.18),
-            }
-          : {
-              angle: start.angle - dx * 0.006,
-              elevation: between(start.elevation + dy * 0.006, 0.42, 1.57),
-            }),
-      };
-    },
-    onPointerUpCapture: () => {
-      drag.current = null;
-    },
-    onPointerCancel: () => {
-      drag.current = null;
-    },
-    onClickCapture: (e: React.MouseEvent) => {
-      if (moved.current && e.detail) {
-        e.stopPropagation();
-        moved.current = false;
+    onPointerMoveCapture: (event: PointerEvent<HTMLDivElement>) => {
+      const d = drag.current;
+      if (!d || d.id !== event.pointerId || !event.buttons) return;
+      const dx = event.clientX - d.x,
+        dy = event.clientY - d.y;
+      if (!moved.current) {
+        if (Math.hypot(dx, dy) < 5) return;
+        moved.current = true;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.currentTarget.dataset.dragging = "true";
+      }
+      const v = view.current;
+      if (d.pan) {
+        v.x = clamp(d.start.x + dx / innerWidth, -0.23, 0.23);
+        v.y = clamp(d.start.y + dy / innerHeight, -0.28, 0.28);
+      } else {
+        v.angle = d.start.angle - dx * 0.006;
+        v.elevation = clamp(
+          d.start.elevation + dy * 0.005,
+          0.45,
+          Math.PI / 2 - 0.001,
+        );
       }
     },
+    onLostPointerCapture: endDrag,
+    onPointerUpCapture: endDrag,
+    onPointerCancel: endDrag,
+    onClickCapture: (event: React.MouseEvent) => {
+      if (moved.current && event.detail) event.stopPropagation();
+    },
   };
-  return { view, frame, camera, gestures };
+  function endDrag(event: PointerEvent<HTMLDivElement>) {
+    if (drag.current?.id === event.pointerId) drag.current = null;
+    delete event.currentTarget.dataset.dragging;
+  }
+  return { view, frame, camera, gestures: enabled ? gestures : {} };
 }
