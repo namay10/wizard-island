@@ -21,7 +21,6 @@ import {
   Shield,
   Hourglass,
   ScanLine,
-  Check,
   X,
   LockKeyhole,
   Users,
@@ -66,7 +65,10 @@ import "@fontsource/cinzel/600.css";
 import "@fontsource/cinzel/700.css";
 import "@fontsource-variable/manrope";
 import "./style.css";
-import { Duel, DuelLog, Hand, arsenal, useDuel } from "./Duel.tsx";
+import { Duel, DuelLog, Hand, useDuel } from "./Duel.tsx";
+import { Company } from "./Chat.tsx";
+import { LivingPortrait, Victory, Identity } from "./Character.tsx";
+import "./social.css";
 import { useCamera } from "./Camera.ts";
 import { Interlude, useSequence, cause, type Act } from "./Sequence.tsx";
 import { useSound } from "./Sound.ts";
@@ -77,6 +79,7 @@ const defaults = {
   Guidance: "Full",
   Motion: "System",
   Cinematics: "On",
+  Interactions: "On",
 };
 function options() {
   try {
@@ -117,7 +120,12 @@ function Game() {
     [prefs, setPrefs] = useState(options);
   const [match, setMatch] = useState(location.hash.slice(1)),
     [list, setList] = useState<PublicKey[]>([]),
-    [identity, setIdentity] = useState(0);
+    [identity, setIdentity] = useState(0),
+    [preview, setPreview] = useState(0);
+  function chooseWizard() {
+    setPreview(identity);
+    setModal("practice");
+  }
   const [selection, set] = useState(fresh),
     [now, clock] = useState(Date.now),
     [started, start] = useState(false),
@@ -167,6 +175,7 @@ function Game() {
       ? contest.prompt
       : undefined;
   const economy = snap?.practice;
+  const animated = !flat && !reduced;
   const cinema = prefs.Cinematics === "On" && !reduced && !flat;
   const { shot, play } = useSequence(practice && !!modal, advance);
   const { act } = shot;
@@ -817,10 +826,7 @@ function Game() {
           Wizard Island
         </button>
         <nav>
-          <button
-            className={practice ? "active" : ""}
-            onClick={() => setModal("practice")}
-          >
+          <button className={practice ? "active" : ""} onClick={chooseWizard}>
             Practice
           </button>
           <button className={!practice ? "active" : ""} onClick={room}>
@@ -895,6 +901,11 @@ function Game() {
             <Guide
               key={modal === "welcome" ? "welcome" : act}
               mode={prefs.Guidance}
+              animated={
+                animated &&
+                !contest &&
+                (act === "play" || act === "brief" || act === "reveal")
+              }
               help={() => setModal("rules")}
               essential={collapse || radar || !started || done || revealing}
               expression={
@@ -956,60 +967,29 @@ function Game() {
                 /6
               </small>
             </div>
-            {seats.map((i) => (
-              <button
-                key={i}
-                aria-label={
-                  who(i) +
-                  (i === seat ? " (you)" : "") +
-                  (s && !active(s.alive, i) ? " eliminated" : "")
-                }
-                title={
-                  economy
-                    ? (s?.credits[i] ?? 0) +
-                      " credits · " +
-                      arsenal(economy.hands[i])
-                    : undefined
-                }
-                className={
-                  "member " +
-                  (i === seat ? "me " : "") +
-                  (s && !active(s.alive, i) ? "out" : "")
-                }
-                onClick={() => {
-                  if (practice && i === 0 && !started) setModal("practice");
-                  else setModal("roster");
-                }}
-              >
-                <div className="portrait">
-                  {" "}
-                  <Portrait index={avatar(i)} />
-                </div>
-                <div className="memberInfo">
-                  <strong>
-                    {who(i)}
-                    {i === seat && <em>You</em>}
-                  </strong>
-                  <span className="pips">
-                    {s && !active(s.alive, i)
-                      ? "Eliminated"
-                      : Array.from({ length: economy?.cap ?? 3 }, (_, p) => (
-                          <i
-                            className={p < (s?.credits[i] ?? 3) ? "on" : ""}
-                            key={p}
-                          />
-                        ))}
-                  </span>
-                </div>
-                {s && s.phase === 3 && active(s.alive, i) ? (
-                  <Crown />
-                ) : snap && active(snap.locked, i) ? (
-                  <Check />
-                ) : s && !active(s.alive, i) ? (
-                  <Skull />
-                ) : null}
-              </button>
-            ))}
+            <Company
+              key={epoch + "-" + mode + "-" + identity}
+              snap={snap}
+              practice={practice}
+              blocked={transition || !!contest || !!modal || loading}
+              enabled={prefs.Interactions === "On"}
+              animated={animated}
+              reduced={reduced}
+              match={client?.vault.toBase58() ?? ""}
+              wallet={
+                wallet && client?.key.equals(wallet.publicKey)
+                  ? wallet
+                  : undefined
+              }
+              cue={() => sound("cast")}
+              who={who}
+              avatar={avatar}
+              roster={(i) =>
+                practice && i === 0 && !started
+                  ? chooseWizard()
+                  : setModal("roster")
+              }
+            />
             <div className="pot" title="Carried pot">
               <Coins />
               <div>
@@ -1260,51 +1240,62 @@ function Game() {
             )}
             {finished ? (
               <>
-                <Crown className="crown" />
-                <h2>{who(intactTiles(s!.alive)[0])} wins</h2>
-                <p>
-                  {snap?.history.length} turns ·{" "}
-                  {practice ? "Practice" : "Devnet"}
-                </p>
-                <button
-                  className="secondary"
-                  onClick={() => setModal("roster")}
-                >
-                  View winnings
-                </button>
-                {!practice && live && live.v.stage >= 6 && (
-                  <button
-                    className="secondary"
-                    onClick={() =>
-                      task("Verifying", async () => {
-                        const r = await verifyLive(client!);
-                        setReceipt(
-                          "Verified " +
-                            r.turns +
-                            " turns · " +
-                            r.demoTies +
-                            (r.demoTies === 1 ? " demo tie" : " demo ties"),
-                        );
-                      })
-                    }
-                  >
-                    Verify replay
-                  </button>
-                )}
-                {receipt && <p>{receipt}</p>}
-                <button
-                  className="gold"
-                  onClick={() =>
-                    practice
-                      ? task("Dealing", async () =>
-                          reset(await Practice.start()),
-                        )
-                      : room()
-                  }
-                >
-                  <RotateCcw />
-                  Rematch
-                </button>
+                <Victory
+                  index={avatar(intactTiles(s!.alive)[0])}
+                  animated={animated && !modal}
+                />
+                <div className="resultDetails">
+                  <h2>
+                    <Crown className="crown" />
+                    {who(intactTiles(s!.alive)[0])} wins
+                  </h2>
+                  <p>
+                    {snap?.history.length} turns ·{" "}
+                    {practice ? "Practice" : "Devnet"}
+                    {receipt && " · " + receipt}
+                  </p>
+                  <div className="resultActions">
+                    <button
+                      className="secondary"
+                      onClick={() => setModal("roster")}
+                    >
+                      View winnings
+                    </button>
+                    {!practice && live && live.v.stage >= 6 && (
+                      <button
+                        className="secondary"
+                        onClick={() =>
+                          task("Verifying", async () => {
+                            const r = await verifyLive(client!);
+                            setReceipt(
+                              "Verified " +
+                                r.turns +
+                                " turns · " +
+                                r.demoTies +
+                                (r.demoTies === 1 ? " demo tie" : " demo ties"),
+                            );
+                          })
+                        }
+                      >
+                        Verify replay
+                      </button>
+                    )}
+
+                    <button
+                      className="gold"
+                      onClick={() =>
+                        practice
+                          ? task("Dealing", async () =>
+                              reset(await Practice.start()),
+                            )
+                          : room()
+                      }
+                    >
+                      <RotateCcw />
+                      Rematch
+                    </button>
+                  </div>
+                </div>
               </>
             ) : inRoom ? (
               <>
@@ -1580,11 +1571,17 @@ function Game() {
                       onClick={() => setIdentity(i)}
                       title={names[i]}
                     >
-                      <Portrait index={i} />
+                      <LivingPortrait
+                        index={i}
+                        animated={animated}
+                        ghost={false}
+                        challenged={false}
+                      />
                     </button>
                   ))}
                 </div>
                 <strong className="persona">{names[identity]}</strong>
+                <Identity index={identity} />
                 <button
                   className="gold"
                   onClick={() => {
@@ -1622,6 +1619,12 @@ function Game() {
             {modal === "rules" && (
               <>
                 <h2>How to play</h2>
+                <p>
+                  Click a rival’s portrait to send your wizard’s signature
+                  spell. Click a name for the roster. Spells between portraits
+                  are cosmetic and recharge in 8 seconds. Ghosts can still chat
+                  and cast.
+                </p>
                 <p>
                   Outlast five wizards on one hidden island. Pick a tile, then
                   rank optional fallbacks. Unranked tiles fill in row order.
@@ -1679,14 +1682,20 @@ function Game() {
             {modal === "practice" && (
               <>
                 <h2>Choose your wizard</h2>
+                <Identity index={preview} />
                 <div className="avatars">
                   {seats.map((i) => (
                     <button
-                      className={i === identity ? "active" : ""}
+                      className={i === preview ? "active" : ""}
                       key={i}
-                      onClick={() => setIdentity(i)}
+                      onClick={() => setPreview(i)}
                     >
-                      <Portrait index={i} />
+                      <LivingPortrait
+                        index={i}
+                        animated={animated}
+                        ghost={false}
+                        challenged={false}
+                      />
                       {names[i]}
                     </button>
                   ))}
@@ -1694,7 +1703,11 @@ function Game() {
                 <button
                   className="gold"
                   onClick={() =>
-                    task("Dealing", async () => reset(await Practice.start()))
+                    task("Dealing", async () => {
+                      const game = await Practice.start();
+                      setIdentity(preview);
+                      reset(game);
+                    })
                   }
                 >
                   Start new practice
@@ -1880,10 +1893,7 @@ function Game() {
                   <Eye />
                   {match ? "Watch match" : "View a completed match"}
                 </button>
-                <button
-                  className="tertiary"
-                  onClick={() => setModal("practice")}
-                >
+                <button className="tertiary" onClick={chooseWizard}>
                   Play a free practice match
                 </button>
               </>

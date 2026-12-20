@@ -358,7 +358,7 @@ nav .active {
   display: block;
   aspect-ratio: 1;
   border-radius: 50%;
-  background-image: url(/portraits.webp);
+  background-image: url(/characters/cast.webp);
   background-size: 300% 200%;
   border: 2px solid #eeb767;
   box-shadow: 0 2px 5px #1a102c88;
@@ -468,31 +468,23 @@ nav .active {
   pointer-events: none;
 }
 .lyra {
-  background: url(/lyra.webp) no-repeat 0 0/200% 200%;
+  background: url(/characters/lyra.webp) no-repeat 0 0/200% 200%;
   position: absolute;
   inset: 0;
   filter: drop-shadow(0 4px 6px #25133888);
-  animation: breathe 5s infinite ease-in-out;
-  transform-origin: bottom;
   pointer-events: auto;
-  clip-path: polygon(0 0, 82% 0, 82% 37%, 100% 37%, 100% 97%, 0 97%);
+  clip-path: polygon(12% 0, 76% 0, 99% 27%, 91% 95%, 100% 100%, 0 100%, 0 56%);
   top: 3%;
   bottom: -3%;
 }
 .expression1 {
   background-position: 100% 0;
-  clip-path: inset(0 0 3%);
 }
 .expression2 {
   background-position: 0 100%;
 }
 .expression3 {
   background-position: 100% 100%;
-}
-@keyframes breathe {
-  50% {
-    transform: translateY(-0.24rem) rotate(-1.3deg);
-  }
 }
 .speech {
   position: absolute;
@@ -1381,9 +1373,6 @@ main:has(.fireworks) .marker {
     transform: translateY(-0.35em);
   }
 }
-.lyra.expression0 {
-  animation: breathe 6s infinite;
-}
 @media (max-height: 750px) {
   .speech {
     bottom: 50%;
@@ -1418,7 +1407,7 @@ main:has(.fireworks) .marker {
 .live .bar .session,
 .live .bar .next {
   position: fixed;
-  left: calc(50% + min(48.6vw, 96vh) - 12.75rem);
+  left: calc(50% - min(48.6vw, 96vh));
   right: auto;
   width: 12.75rem;
   min-height: 2.5rem;
@@ -1428,16 +1417,10 @@ main:has(.fireworks) .marker {
   padding: 0.4rem 0.8rem;
 }
 .live .bar .session {
-  bottom: 9.7vh;
+  bottom: 36vh;
 }
 .live .bar .next {
-  bottom: 16.2vh;
-}
-.live .bar:has(.session) .next {
-  bottom: 15.5vh;
-}
-.live .bar:has(.next) .session {
-  bottom: 9.7vh;
+  bottom: 42.5vh;
 }
 .live .bar .instruction {
   max-width: 25rem;
@@ -1802,63 +1785,10 @@ header {
   border-top-color: #402339;
 }
 .lyra {
-  animation: breathe 4.5s ease-in-out infinite;
+  overflow: hidden;
 }
-.lyra.expression1 {
-  animation:
-    cheer 1.4s ease-out both,
-    breathe 4s 1.4s ease-in-out infinite;
-}
-.lyra.expression2 {
-  animation:
-    gasp 0.72s ease-out both,
-    breathe 3.6s 0.72s ease-in-out infinite;
-}
-.lyra.expression3 {
-  animation: think 3s ease-in-out infinite;
-}
-.lyra.expression0:after,
-.lyra.expression1:after {
-  position: absolute;
-  content: "";
-  width: 3.6%;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  right: 2%;
-  top: 39%;
-  background: #fff5ca;
-  box-shadow:
-    0 0 7px 3px #ffbf5d,
-    0 0 28px 10px #f879be;
-  animation: wand 2.1s ease-in-out infinite;
-}
-.lyra.expression1:after {
-  top: 3%;
-  right: 2%;
-}
-@keyframes wand {
-  50% {
-    transform: scale(0.5);
-    opacity: 0.45;
-  }
-}
-@keyframes cheer {
-  20% {
-    transform: translateY(-3%) rotate(3deg);
-  }
-  50% {
-    transform: rotate(-2deg);
-  }
-}
-@keyframes gasp {
-  25% {
-    transform: translateX(-3%) rotate(-4deg);
-  }
-}
-@keyframes think {
-  50% {
-    transform: rotate(1.8deg) translateY(1%);
-  }
+.lyra:has(.actor[data-ready]) {
+  background: none;
 }
 .space .fallback .marker {
   color: #331d3a;

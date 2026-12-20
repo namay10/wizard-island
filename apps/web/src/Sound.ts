@@ -10,6 +10,7 @@ type Cue =
   | "out"
   | "collapse"
   | "win"
+  | "cast"
   | "clash"
   | "rune"
   | "safe";
@@ -25,6 +26,7 @@ const phrases: Record<Cue, number[]> = {
   collapse: [147, 110, 73, 55],
   win: [392, 494, 587, 784, 988, 1175, 1568],
   safe: [523, 659, 784],
+  cast: [880, 1109, 659],
   clash: [196, 294],
   rune: [494, 740, 988, 1480],
 };

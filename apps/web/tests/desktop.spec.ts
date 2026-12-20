@@ -160,7 +160,7 @@ test("controls and all 20 tile centres are reachable across desktop sizes", asyn
     const clipped = await page.evaluate(() =>
       Array.from(
         document.querySelectorAll(
-          "header button,.camera button,.bar button,.member,footer,.intro,.pool,.pot,.legend",
+          "header button,.camera button,.bar button,.member,.chat,.chat form button,footer,.intro,.pool,.pot,.legend",
         ),
       )
         .filter((el) => {
@@ -252,7 +252,7 @@ test("WebGL context loss keeps the current choices", async ({ page }) => {
   await start(page);
   await page.locator(".tile").nth(11).click();
   await page
-    .locator("canvas")
+    .locator(".world canvas")
     .evaluate((el) =>
       el.dispatchEvent(new Event("webglcontextlost", { cancelable: true })),
     );
@@ -337,6 +337,11 @@ test("five-turn Practice record reaches collapse, allows hovering over holes and
   await expect(page.locator(".intro")).toContainText("Round 2");
   await expect(page.locator("main")).toHaveAttribute("data-act", "play");
   await expect(page.locator(".spent")).toHaveCount(6);
+  const ghost = page.locator(".member[data-seat='2']");
+  await expect(ghost).toContainText("Spectating");
+  await expect(ghost.locator(".living")).toHaveAttribute("data-state", "ghost");
+  await button(page, "Void Comet at Sage").click();
+  await expect(page.locator(".castCaption")).toContainText("Sage");
   await expect(page.locator(".intro b")).toHaveText(/^(30|29)s$/);
   await button(page, "Turn history").click();
   await expect(page.getByRole("dialog")).toContainText(
@@ -368,6 +373,8 @@ test("five-turn Practice record reaches collapse, allows hovering over holes and
   await expire();
   await expect(page.locator(".recap .loss").first()).toContainText("red wave");
   await expect(page.locator(".results h2")).toHaveText("Elio wins");
+  await expect(page.locator(".victoryPose")).toBeVisible();
+  await expect(page.locator(".member .spirit")).toHaveCount(5);
   await expect(page.locator(".tile.color1")).toHaveCount(5);
   await button(page, "Rematch").click();
   await expect(page.locator(".spent")).toHaveCount(0);
@@ -395,7 +402,7 @@ test("Excalibur tie, rune reveal and independent credit balance", async ({
   await expect(page.locator(".recap")).toBeVisible();
   await expect(page.locator(".intro")).toContainText("Round 2");
   await expect(page.locator(".creditReadout")).toContainText("2 / 5 credits");
-  await expect(page.locator(".member.me")).not.toHaveAttribute(
+  await expect(page.locator(".member.me .memberInfo")).not.toHaveAttribute(
     "title",
     /Excalibur/,
   );

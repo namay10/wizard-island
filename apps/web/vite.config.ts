@@ -1,5 +1,17 @@
 import { defineConfig } from "vite";
+import { relay } from "./server/relay.ts";
 export default defineConfig({
+  plugins: [
+    {
+      name: "wizard-chat",
+      configureServer(server) {
+        server.middlewares.use("/island-chat", relay());
+      },
+      configurePreviewServer(server) {
+        server.middlewares.use("/island-chat", relay());
+      },
+    },
+  ],
   define: {
     "process.env.NODE_ENV": JSON.stringify("production"),
     global: "globalThis",

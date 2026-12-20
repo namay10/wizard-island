@@ -22,7 +22,9 @@ The invitation opens Practice or Devnet. Pick a wizard portrait and choose **Sta
 - **Credits** start at 3 each match. Surviving a round earns 1, up to 5. Radar costs 2 credits and works once per match. Only a successful scan spends credits. The placeholder slots show the same price. Collapse still charges 1 credit for Hold before survival income.
 - **Contested tiles** give you 3 seconds to retreat (Q, also the default) or duel (E). A sole defender keeps the tile. Retreating wizards have 5 seconds to click another available tile. The default is their first available backup. If they clash again they must duel.
 - **Sword duels** cost zero credits. Each wizard chooses one of five swords in 5 seconds, with keys 1–5 or a click. The weakest available sword plays on timeout. Played swords are spent for the rest of the match. An empty hand gets a reusable wooden sword of power 1. Highest power wins. Only tied leaders automatically draw distinct runes. The highest rune wins. Losers land on remaining ranked backups.
-- Click a roster portrait during play to inspect swords and credits. **Turn history** records retreats, swords, rune draws, final positions for displaced players and eliminations.
+- Click a **name** in the roster to inspect swords and credits. **Turn history** records retreats, swords, rune draws, final positions for displaced players and eliminations.
+- Click a **rival portrait** to send your wizard’s one signature spell. The eight-second cooldown is shared across targets. These effects are free and have no effect on the board, duels, credits or rewards. Eliminated players become ghosts and keep the chat and spell controls.
+- **Wizard chat** has a 140-character input, quick messages and emoji. Collapse it to keep only short speech bubbles and an unread count. The shield mutes messages and incoming casts from individual players. Settings → Interactions hides chat and turns off portrait spells. Practice messages and replies stay in this tab. Bots respond only when prompted.
 - **Devnet v1** uses its original sealed bids and credit rules. Its settlement and replay formats are unchanged.
 
 - Drag to orbit, scroll to zoom, and right-drag or Shift-drag to pan. The camera returns to your chosen view after each cloud flight.
@@ -32,7 +34,15 @@ The invitation opens Practice or Devnet. Pick a wizard portrait and choose **Sta
 - Use Tab and Enter to select tiles. Escape closes a dialog or clears your selection.
 - Open Settings for graphics quality, 2D mode, Lyra’s guidance, motion and sound. Music and effects are off by default.
 
-[Compare the latest desktop changes](../prepdocs/wizard-island-design/12-camera-and-levitation/index.html) or see the [design changelog](../prepdocs/wizard-island-design/DESIGN-CHANGELOG.md). Desktop and laptop layouts target 1280 × 720 and larger. Mobile is deferred.
+[Compare the latest desktop changes](../prepdocs/wizard-island-design/15-living-wizards/index.html) or see the [design changelog](../prepdocs/wizard-island-design/DESIGN-CHANGELOG.md). Desktop and laptop layouts target 1280 × 720 and larger. Mobile is deferred.
+
+### Live chat
+
+All participants must open the same game host and match. The Vite development server and the built preview (run `npm run build` then `npm run preview` inside `apps/web`) include a same-origin relay at `/island-chat`. Separate local servers do not share rooms. A static copy of `dist/` needs a server mounting the POST handler from `apps/web/server/relay.ts` at that path. Use a single server process per room and HTTPS for any shared deployment.
+
+Select **Join match chat** to sign a one-time chat message. This uses the connected player's wallet and does not send a transaction. The relay checks membership against the match Vault on Devnet. Only the six players, including eliminated players, can participate. Unseated viewers can watch the board. Gameplay, verification and settlement work independently of chat.
+
+The relay holds the last 60 events in memory. The UI displays up to 50 messages. A session expires after two hours. A room expires two hours after its last successful join, and restarting the server clears all rooms. The relay can read messages, so keep private information out of chat. Chat history is excluded from the match replay.
 
 ### Devnet
 

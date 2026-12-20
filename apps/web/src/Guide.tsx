@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { Character } from "./Character.tsx";
 export function Portrait({ index }: { index: number }) {
   return (
     <span
@@ -16,12 +17,14 @@ export function Guide({
   help,
   mode,
   essential,
+  animated,
 }: {
   message: string;
   expression: number;
   help: () => void;
   mode: string;
   essential: boolean;
+  animated: boolean;
 }) {
   const [show, setShow] = useState(true);
   useEffect(() => {
@@ -32,7 +35,9 @@ export function Guide({
   if (mode === "Hidden") return null;
   return (
     <button className="guide" aria-label="Ask Lyra how to play" onClick={help}>
-      <span className={"lyra expression" + expression} />
+      <span className={"lyra expression" + expression}>
+        {animated && <Character guide index={0} pose={expression} />}
+      </span>
       {show && (mode === "Full" || essential) && (
         <span key={message} role="status" className="speech">
           {message}
@@ -56,6 +61,7 @@ export function Settings({
         Guidance: ["Full", "Essential", "Hidden"],
         Motion: ["System", "Reduced", "Full"],
         Cinematics: ["On", "Off"],
+        Interactions: ["On", "Off"],
         Music: ["On", "Off"],
         Effects: ["On", "Off"],
       }).map(([key, values]) => (
@@ -74,7 +80,8 @@ export function Settings({
       ))}
       <p>
         Drag to orbit, scroll to zoom, or right-drag or Shift-drag to pan. Use
-        1, 2 or 3 for camera views and R to reset. Esc clears your choices.
+        1, 2 or 3 for camera views and R to reset. Esc clears your choices. Turn
+        off Interactions to hide chat and disable portrait spells.
       </p>
     </>
   );
