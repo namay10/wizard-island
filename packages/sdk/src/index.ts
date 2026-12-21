@@ -1,3 +1,4 @@
+import { viewV2 } from "./v2.ts";
 import { BorshCoder, type Idl } from "@coral-xyz/anchor";
 import * as anchor from "@coral-xyz/anchor";
 import {
@@ -7,6 +8,7 @@ import {
   TransactionInstruction,
   Transaction,
   ComputeBudgetProgram,
+  SYSVAR_CLOCK_PUBKEY,
   SYSVAR_SLOT_HASHES_PUBKEY,
 } from "@solana/web3.js";
 import {
@@ -28,6 +30,10 @@ export type Wallet =
       signTransaction(tx: Transaction): Promise<Transaction>;
     };
 import idl from "./idl.json" with { type: "json" };
+export const LEGACY = new PublicKey(
+  "66EmNgjmUQfFXUcrygHDKehHVfUpGnQXK4fMk7wveFzF",
+);
+export * from "./v2.ts";
 export const PROGRAM = new PublicKey(idl.address);
 export const TEE = "https://devnet-tee.magicblock.app";
 export const DEVNET =
@@ -62,20 +68,37 @@ export function pda(name: string, ...parts: Uint8Array[]) {
     PROGRAM,
   )[0];
 }
-export function deriveVault(creator: PublicKey, nonce: bigint) {
+function derivation(program: PublicKey, name: string, ...parts: Uint8Array[]) {
+  return PublicKey.findProgramAddressSync(
+    [Buffer.from(name), ...parts],
+    program,
+  )[0];
+}
+export function deriveVault(
+  creator: PublicKey,
+  nonce: bigint,
+  program = PROGRAM,
+) {
   const buf = Buffer.alloc(8);
   buf.writeBigUInt64LE(nonce);
-  return pda("vault", creator.toBuffer(), buf);
+  return derivation(program, "vault", creator.toBuffer(), buf);
 }
-export const arenaOf = (vault: PublicKey) => pda("arena", vault.toBuffer());
-export const slotOf = (vault: PublicKey, i: number) =>
-  pda("private", arenaOf(vault).toBuffer(), Buffer.of(i));
+export const arenaOf = (vault: PublicKey, program = PROGRAM) =>
+  derivation(program, "arena", vault.toBuffer());
+export const slotOf = (vault: PublicKey, i: number, program = PROGRAM) =>
+  derivation(
+    program,
+    "private",
+    arenaOf(vault, program).toBuffer(),
+    Buffer.of(i),
+  );
 export type InstructionName = (typeof idl.instructions)[number]["name"];
 export function instruction(
   name: InstructionName,
   payer: PublicKey,
   vault: PublicKey,
   args: Record<string, any> = {},
+  program = PROGRAM,
 ) {
   const spec = idl.instructions.find((x) => x.name === name);
   if (!spec) throw Error("Unknown instruction");
@@ -96,26 +119,29 @@ export function instruction(
     )
       throw Error("Invalid byte array " + arg.name);
   }
-  const arena = arenaOf(vault);
-  const slot = slotOf(vault, args.index ?? args.seat ?? 6);
+  const arena = arenaOf(vault, program);
+  const slot = slotOf(vault, args.index ?? args.seat ?? 6, program);
   const keys: Record<string, PublicKey> = {
     payer,
     vault,
     arena,
-    board: slotOf(vault, 6),
+    board: slotOf(vault, 6, program),
     pocket: slot,
+    ...Object.fromEntries(
+      seats.map((i) => ["p" + i, slotOf(vault, i, program)]),
+    ),
     slot,
-    config: pda("config"),
+    config: derivation(program, "config"),
     permission: permissionPdaFromAccount(slot),
-    program_identity: pda("identity"),
+    program_identity: derivation(program, "identity"),
     vrf_program_identity: PublicKey.findProgramAddressSync(
-      [Buffer.from("identity"), PROGRAM.toBuffer()],
+      [Buffer.from("identity"), program.toBuffer()],
       new PublicKey("Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz"),
     )[0],
     slot_hashes: SYSVAR_SLOT_HASHES_PUBKEY,
     buffer_arena: delegateBufferPdaFromDelegatedAccountAndOwnerProgram(
       arena,
-      PROGRAM,
+      program,
     ),
     delegation_record_arena: delegationRecordPdaFromDelegatedAccount(arena),
     delegation_metadata_arena: delegationMetadataPdaFromDelegatedAccount(arena),
@@ -128,7 +154,7 @@ export function instruction(
   });
   const data = coder.instruction.encode(
     name,
-    name === "create_match"
+    name === "create_match" || name === "create_v2"
       ? {
           nonce: new (anchor.BN ?? Reflect.get(anchor, "default").BN)(
             args.nonce.toString(),
@@ -136,7 +162,7 @@ export function instruction(
         }
       : args,
   );
-  return new TransactionInstruction({ programId: PROGRAM, keys: metas, data });
+  return new TransactionInstruction({ programId: program, keys: metas, data });
 }
 export const tiles = Array.from({ length: 20 }, (_, i) => i);
 export const seats = tiles.slice(0, 6);
@@ -177,7 +203,8 @@ export function moves(
     );
 }
 export function state(data: Uint8Array) {
-  if (data.length !== 76) throw Error("Invalid game state");
+  if (data.length !== 76 && data.length !== 125)
+    throw Error("Invalid game state");
   const b = Buffer.from(data);
   return {
     phase: b[0],
@@ -236,13 +263,20 @@ export async function send(
   }
   throw Error("Check confirmation before retrying " + sig);
 }
-export async function account(conn: Connection, key: PublicKey, type: string) {
+export async function account(
+  conn: Connection,
+  key: PublicKey,
+  type: string,
+  program = PROGRAM,
+) {
   const info = await conn.getAccountInfo(key);
-  if (!info?.owner.equals(PROGRAM))
+  if (!info?.owner.equals(program))
     throw Error(type + " unavailable or delegated");
   return coder.accounts.decode(type, info.data);
 }
 const privateOps = new Set([
+  "play_v2",
+  "advance_v2",
   "authorize_session",
   "open_private",
   "submit_secret",
@@ -257,13 +291,20 @@ const privateOps = new Set([
   "commit_result",
 ]);
 let attestation: Promise<void> | undefined;
-export async function privateConnection(wallet: Wallet) {
-  await (attestation ??= verifyTeeRpcIntegrity(TEE));
+export async function privateConnection(
+  wallet: Wallet,
+  expires?: (time: number) => void,
+) {
+  await (attestation ??= verifyTeeRpcIntegrity(TEE).catch((error) => {
+    attestation = undefined;
+    throw error;
+  }));
   const auth = await getAuthToken(TEE, wallet.publicKey, async (msg) =>
     "signMessage" in wallet
       ? wallet.signMessage(msg)
       : nacl.sign.detached(msg, wallet.secretKey),
   );
+  expires?.(auth.expiresAt < 1e12 ? auth.expiresAt * 1000 : auth.expiresAt);
   const url = TEE + "?token=" + encodeURIComponent(auth.token);
   return new Connection(url, {
     commitment: "confirmed",
@@ -273,15 +314,18 @@ export async function privateConnection(wallet: Wallet) {
 export class Client {
   private rollup?: Promise<Connection>;
   private session?: Client;
+  private tokenExpires = Infinity;
+  private sessionExpires = 0;
   async authorize(seat: number) {
     const key = Keypair.generate(),
-      session = new Client(key, this.vault, this.base);
+      session = new Client(key, this.vault, this.base, this.program);
     await session.er();
     const sig = await this.play("authorize_session", {
       seat,
       session: key.publicKey,
     });
     this.session = session;
+    this.sessionExpires = Date.now() + 650_000;
     return sig;
   }
   async revoke(seat: number) {
@@ -296,38 +340,90 @@ export class Client {
     this.session = undefined;
   }
   get hasSession() {
-    return !!this.session;
+    return !!this.session && Date.now() < this.sessionExpires;
   }
   constructor(
     readonly wallet: Wallet,
     readonly vault: PublicKey,
     readonly base = new Connection(DEVNET, "confirmed"),
+    public program = PROGRAM,
   ) {}
   get key() {
     return this.wallet.publicKey;
   }
   get arena() {
-    return arenaOf(this.vault);
+    return arenaOf(this.vault, this.program);
   }
   er() {
-    return (this.rollup ??= privateConnection(this.wallet));
+    if (Date.now() >= this.tokenExpires - 5000) {
+      this.rollup = undefined;
+      this.tokenExpires = Infinity;
+    }
+    return (this.rollup ??= privateConnection(this.wallet, (expiry) => {
+      this.tokenExpires = expiry;
+    }).catch((error) => {
+      this.rollup = undefined;
+      throw error;
+    }));
   }
-  lobby() {
-    return account(this.base, this.vault, "Vault");
+  // Clock.unix_timestamp is in whole seconds. Estimate its midpoint and
+  // correct significant local clock drift only. The program owns timeouts.
+  private drift = 0;
+  private sampledAt = -Infinity;
+  async rollupDrift() {
+    const now = Date.now();
+    if (now >= this.sampledAt && now - this.sampledAt < 30000)
+      return this.drift;
+    const conn = await this.er();
+    const start = Date.now();
+    try {
+      const clock = await conn.getAccountInfo(SYSVAR_CLOCK_PUBKEY);
+      const end = Date.now();
+      if (clock?.data.length === 40 && end - start < 1000) {
+        const skew =
+          Number(clock.data.readBigInt64LE(32)) * 1000 +
+          500 -
+          (start + end) / 2;
+        this.drift = Math.abs(skew) > 1000 ? skew : 0;
+      }
+    } catch {
+      // A missing optional time sample should not discard a receipt.
+    }
+    this.sampledAt = start;
+    return this.drift;
+  }
+  async lobby() {
+    const info = await this.base.getAccountInfo(this.vault);
+    if (!info || (!info.owner.equals(PROGRAM) && !info.owner.equals(LEGACY)))
+      throw Error("Unknown Wizard Island lobby");
+    this.program = info.owner;
+    return coder.accounts.decode("Vault", info.data) as any;
   }
   async game(base = false) {
-    return account(base ? this.base : await this.er(), this.arena, "Arena");
+    return account(
+      base ? this.base : await this.er(),
+      this.arena,
+      "Arena",
+      this.program,
+    );
   }
   async resume() {
     const v = await this.lobby(),
       seat = v.players.findIndex((p: PublicKey) => p.equals(this.key));
     const g = await this.game(
       v.stage !== 4 ||
-        (await this.base.getAccountInfo(this.arena))?.owner.equals(PROGRAM),
+        (await this.base.getAccountInfo(this.arena))?.owner.equals(
+          this.program,
+        ),
     );
     const pocket =
       seat >= 0 && v.stage === 4 && g.opened === 127 && g.phase < 4
-        ? await account(await this.er(), slotOf(this.vault, seat), "Pocket")
+        ? await account(
+            await this.er(),
+            slotOf(this.vault, seat, this.program),
+            "Pocket",
+            this.program,
+          )
         : undefined;
     return {
       seat,
@@ -340,6 +436,10 @@ export class Client {
       boardHash: Buffer.from(g.board_hash).toString("hex"),
       state: g.state.length ? state(g.state) : null,
       radar: pocket?.radar.length ? radar(pocket.radar) : null,
+      arcana:
+        g.version === 2 && g.state.length
+          ? viewV2(g.state, pocket?.turn === g.turn ? pocket.action : undefined)
+          : null,
       action: pocket?.turn === g.turn ? [...pocket.action] : null,
       due: v.due.map(Number),
     };
@@ -354,7 +454,7 @@ export class Client {
     return () => conn.removeAccountChangeListener(sub);
   }
   ix(name: InstructionName, args: Record<string, any> = {}) {
-    return instruction(name, this.key, this.vault, args);
+    return instruction(name, this.key, this.vault, args, this.program);
   }
   async l1(name: InstructionName, args: Record<string, any> = {}) {
     if (privateOps.has(name))
@@ -369,7 +469,8 @@ export class Client {
   async play(name: InstructionName, args: Record<string, any> = {}) {
     if (
       this.session &&
-      ["scan", "submit_landing", "submit_collapse"].includes(name)
+      this.hasSession &&
+      ["scan", "submit_landing", "submit_collapse", "play_v2"].includes(name)
     )
       return send(
         await this.session.er(),
@@ -378,6 +479,21 @@ export class Client {
       );
     if (!privateOps.has(name)) throw Error("Base-layer operation required");
     return send(await this.er(), this.wallet, this.ix(name, args));
+  }
+  async moveV2(
+    seat: number,
+    turn: number,
+    step: number,
+    op: number,
+    input: number[] = [],
+  ) {
+    if (input.length > 20) throw Error("Too many arguments");
+    const args = Array(20).fill(op === 9 && step === 2 ? 0 : NONE);
+    input.forEach((v, i) => (args[i] = v));
+    return this.play("play_v2", { seat, turn, step, op, args });
+  }
+  async advanceV2(turn: number, step: number) {
+    return this.play("advance_v2", { turn, step });
   }
   async join(secret: Buffer) {
     return this.l1("join_match", {

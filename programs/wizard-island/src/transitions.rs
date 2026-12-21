@@ -73,7 +73,10 @@ impl PrivateAction<'_> {
             Fault::Seat
         );
         require!(
-            matches!(g.phase, LAND | COLLAPSE) && turn == g.turn && now()? < g.deadline,
+            g.version == 1
+                && matches!(g.phase, LAND | COLLAPSE)
+                && turn == g.turn
+                && now()? < g.deadline,
             Fault::Phase
         );
         Ok((decode(&g.state)?, decode(&self.board.pending)?, i))
@@ -92,7 +95,7 @@ impl PrivateAction<'_> {
 pub fn resolve(a: &mut Play, turn: u8, timeout: bool) -> Result<()> {
     let g = &mut a.arena;
     require!(
-        matches!(g.phase, LAND | COLLAPSE) && turn == g.turn,
+        g.version == 1 && matches!(g.phase, LAND | COLLAPSE) && turn == g.turn,
         Fault::Phase
     );
     require!(!timeout || now()? >= g.deadline, Fault::Time);

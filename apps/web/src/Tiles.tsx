@@ -160,6 +160,7 @@ export function Tile({
       ),
     [],
   );
+  const whisperAt = useRef(-1);
   const pressed = useRef(-1),
     height = useRef(0);
   const radius = Math.hypot(x, z);
@@ -241,13 +242,25 @@ export function Tile({
     const speed = reduced ? 1 : 1 - Math.exp(-dt * 13);
     height.current +=
       ((highlight ? (chosen ? 0.138 : 0.073) : 0) - height.current) * speed;
-    const idle = reduced
-      ? 0
-      : shot.act === "reveal"
-        ? 1 - ease(elapsed * 2)
-        : 1;
+    const idle =
+      reduced || snap.arcana?.step === 7
+        ? 0
+        : shot.act === "reveal"
+          ? 1 - ease(elapsed * 2)
+          : 1;
     const hoverHeight = 0.065 + hoverY(i, t) * idle;
-    const lift = hoverHeight + height.current;
+    const whisper =
+      !reduced &&
+      stable &&
+      snap.arcana?.spell === 2 &&
+      snap.arcana.args[0] === i;
+    if (!whisper) whisperAt.current = -1;
+    else if (whisperAt.current < 0) whisperAt.current = t;
+    const follow = t - whisperAt.current;
+    const rise = whisper
+      ? ease(follow / 0.66) * (1 - ease((follow - 1.91) / 0.71)) * 0.153
+      : 0;
+    const lift = hoverHeight + height.current + rise;
     levels[i] = visible ? lift : 0;
     const energy = visible ? (1 - travel) * (1 - fall) : 0;
     // Shadows stay on the fixed foundation. The light beneath each slab

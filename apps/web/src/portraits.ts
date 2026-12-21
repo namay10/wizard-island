@@ -2,6 +2,7 @@
 // stages. Each view gets a front-facing, rigged portrait sculpture. Its UVs
 // follow the original costume study, independent of the user's board camera.
 import * as T from "three";
+import { createLyra } from "./lyra.ts";
 import { elementalAccent } from "./element.ts";
 
 export type Actor = {
@@ -78,17 +79,8 @@ function saluteWeight(index: number, u: number, v: number) {
   }
 }
 
-function surface({ guide, index, pose, victory }: Actor) {
-  const [cx, cy, rx, ry] = guide
-    ? [
-        [0.547, 0.369, 0.126, 0.18],
-        [0.592, 0.36, 0.14, 0.161],
-        [0.56, 0.39, 0.134, 0.183],
-        [0.565, 0.397, 0.126, 0.17],
-      ][pose]
-    : victory
-      ? salutes[index]
-      : faces[index];
+function surface({ index, pose, victory }: Actor) {
+  const [cx, cy, rx, ry] = victory ? salutes[index] : faces[index];
   const [px, py, which] = layout[index];
   const radius = 181;
   const centerX = px + pose * (which ? 396 : 394);
@@ -98,7 +90,7 @@ function surface({ guide, index, pose, victory }: Actor) {
     weights: number[] = [],
     ids: number[] = [],
     triangles: number[] = [];
-  const n = guide ? 100 : victory ? 68 : 44;
+  const n = victory ? 68 : 44;
   for (let row = 0; row <= n; row++)
     for (let col = 0; col <= n; col++) {
       const u = col / n,
@@ -119,21 +111,13 @@ function surface({ guide, index, pose, victory }: Actor) {
           0.014 * sockets +
           0.047 * nose +
           0.025 * bump((x - 0.32) * 2.8, (y - 0.68) * 5)) *
-          (index === 0 && !guide ? 0 : 1);
+          (index === 0 ? 0 : 1);
       const brimLine = cy - 0.101 - (u - cx) * 0.4;
       const brim = 0.11 * round((u - 0.48) / 0.49, (v - brimLine) / 0.094);
       const hat = 0.185 * round((u - 0.43) / 0.392, (v - 0.14) / 0.235);
       const mantle = 0.16 * round((u - 0.485) / 0.47, (v - 1.01) / 0.37);
       const locks = 0.096 * round((u - 0.454) / 0.39, (v - 0.49) / 0.48);
-      const arm = victory
-        ? saluteWeight(index, u, v)
-        : guide
-          ? pose === 0
-            ? smooth(u, 0.68, 0.745)
-            : pose === 1
-              ? bump((u - 0.406) * 10, (v - 0.65) * 4)
-              : 0
-          : 0;
+      const arm = victory ? saluteWeight(index, u, v) : 0;
       const depth = Math.max(
         mantle,
         face,
@@ -148,9 +132,9 @@ function surface({ guide, index, pose, victory }: Actor) {
         head * (1 - smooth(v, 0.13, 0.28)) * (1 - smooth(u, 0.14, 0.38));
       ids.push(0, 1, 2, 3);
       weights.push(1 - head - arm, head - tip, tip, arm);
-      if (guide || victory) {
-        const cols = guide ? 2 : 3,
-          i = guide ? pose : index;
+      if (victory) {
+        const cols = 3,
+          i = index;
         uv.push(
           ((i % cols) + 0.003 + 0.994 * u) / cols,
           1 - (Math.floor(i / cols) + 0.003 + 0.994 * v) / 2,
@@ -185,15 +169,14 @@ function texture(file: string) {
 }
 function sculpt(actor: Actor) {
   const { index, guide, victory, pose } = actor;
+  if (guide) return createLyra(texture("lyra-moon"), pose);
   const atlas = texture(
-    guide ? "lyra" : victory ? "victories" : layout[index][2] ? "sun" : "moon",
+    victory ? "victories" : layout[index][2] ? "sun" : "moon",
   );
   const cloth = new T.MeshPhongMaterial({
     map: atlas,
     specular: 0x100d0b,
     shininess: 26,
-    transparent: !!guide,
-    depthWrite: !guide,
   });
   const body = new T.SkinnedMesh(surface(actor), cloth);
   const root = new T.Bone(),
@@ -212,18 +195,11 @@ function sculpt(actor: Actor) {
   body.frustumCulled = false;
   const model = new T.Group();
   model.add(body);
-  const detail = elementalAccent(index, pose === 2, !!guide);
-  if (guide) {
-    if (pose === 0) {
-      // Pivot about the wrist so the jewel tracks the wand tip.
-      detail.group.position.set(0.152, 0.269, 0.17);
-      detail.group.rotation.z = -0.1;
-      arm.add(detail.group);
-    }
-  } else if (!victory) model.add(detail.group);
+  const detail = elementalAccent(index, pose === 2);
+  if (!victory) model.add(detail.group);
   // Faceted, independently lit stones, snow and sparks occupy actual orbits
   // at the lip of the bezel. Keep faces clear even when the head turns.
-  const color = guide ? 0xffd976 : pose === 2 ? 0xccdaff : stars[index];
+  const color = pose === 2 ? 0xccdaff : stars[index];
   const stone = new T.OctahedronGeometry(1);
   const glints = new T.MeshPhongMaterial({
     color,
@@ -234,32 +210,27 @@ function sculpt(actor: Actor) {
     transparent: true,
     depthWrite: false,
   });
-  const flecks = new T.InstancedMesh(stone, glints, guide ? 7 : 11);
+  const flecks = new T.InstancedMesh(stone, glints, 11);
   flecks.frustumCulled = false;
   flecks.renderOrder = 2;
   model.add(flecks);
   const tmp = new T.Object3D();
   const begin = performance.now() / 1000;
-  let focus = 0,
-    turn = 0;
-  const phase = guide ? 0 : index * 2.17;
-  function advance(time: number, over: boolean, gaze: number) {
+  let focus = 0;
+  const phase = index * 2.17;
+  function advance(time: number, over: boolean) {
     const age = time - begin;
     detail.update(time + phase);
     const t = time + phase;
     focus += ((over ? 1 : 0) - focus) * 0.24;
-    turn += (gaze - turn) * 0.13;
+
     const entrance = Math.sin(Math.min(1, age / 0.61) * Math.PI);
     const breath = Math.sin(2 * t);
     const nod = pose === 1 || victory ? entrance : 0;
-    root.position.y = 0.006 * breath + (guide ? 0.009 : 0.018) * nod;
+    root.position.y = 0.006 * breath + 0.018 * nod;
     root.rotation.z = 0.006 * Math.sin(t);
-    neck.rotation.y =
-      (guide ? 0.073 * turn : 0.09 * Math.sin(t * 1.08)) -
-      0.091 * focus +
-      0.09 * nod;
-    neck.rotation.x =
-      0.029 * breath - 0.075 * focus + (guide ? 0.072 : 0.145) * nod;
+    neck.rotation.y = 0.09 * Math.sin(t * 1.08) - 0.091 * focus + 0.09 * nod;
+    neck.rotation.x = 0.029 * breath - 0.075 * focus + 0.145 * nod;
     neck.rotation.z = 0.018 * Math.sin(1.31 * t) + 0.04 * focus - 0.047 * nod;
     tip.rotation.z = 0.072 * Math.sin(1.66 * t + 0.4) - 0.075 * focus;
     arm.rotation.z = 0.042 * Math.sin(t * 2.36) + 0.12 * focus + 0.09 * nod;
@@ -279,30 +250,22 @@ function sculpt(actor: Actor) {
       if (index === 4) root.position.y += Math.sin(age * 23) * 0.012 * accent;
       if (index === 5) neck.rotation.y += 0.14 * accent;
     }
-    if (pose === 2 && !guide && !victory)
-      root.position.y += 0.016 * Math.sin(2.6 * t);
-    flecks.visible = !guide || pose === 0;
+    if (pose === 2 && !victory) root.position.y += 0.016 * Math.sin(2.6 * t);
+
     for (let k = 0; k < flecks.count; k++) {
       const step = (time * 0.47 + k * 0.618) % 1;
       const size = (0.007 + 0.009 * (k % 3)) * Math.sin(Math.PI * step);
       const angle =
         [3.91, 2.28, 5.69, 3.96, 3.77, 5.88][index] + (step - 0.5) * 1.22;
       const radius = 0.407 + 0.046 * Math.sin(k * 57 + time * 1.3);
-      if (guide) {
-        tmp.position.set(
-          0.38 + 0.066 * Math.cos(8 * step + k) + arm.rotation.z * -0.45,
-          0.125 + 0.16 * step - 0.024 * Math.sin(t),
-          0.32,
-        );
-      } else
-        tmp.position.set(
-          radius * Math.cos(angle),
-          radius * Math.sin(angle),
-          0.31 + Math.sin(t + k) * 0.05,
-        );
+      tmp.position.set(
+        radius * Math.cos(angle),
+        radius * Math.sin(angle),
+        0.31 + Math.sin(t + k) * 0.05,
+      );
       tmp.rotation.set(t + k, k - t * 1.8, t * 1.4);
-      tmp.scale.setScalar(guide ? size * 0.37 : size);
-      if (!guide && (index === 4 || index === 3)) tmp.scale.y *= 2;
+      tmp.scale.setScalar(size);
+      if (index === 4 || index === 3) tmp.scale.y *= 2;
       tmp.updateMatrix();
       flecks.setMatrixAt(k, tmp.matrix);
     }

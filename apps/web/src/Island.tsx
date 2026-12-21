@@ -1,4 +1,5 @@
 import React, { useMemo, useEffect, useRef } from "react";
+import { SpellEffects } from "./SpellEffects.tsx";
 import { Canvas, useFrame, useThree, useLoader } from "@react-three/fiber";
 import * as T from "three";
 import { figurine, random } from "./sculpt.ts";
@@ -486,10 +487,21 @@ function World({ data }: { data: SceneProps }) {
     if (!active(snap.s.alive, i)) return -1;
     if (i === snap.seat && data.dest >= 0) return data.dest;
     if (snap.s.phase > 1) return snap.s.pos[i];
-    return i === snap.seat ? data.pick[0] : -1;
+    return i === snap.seat ? data.pick[0] : (snap.arcana?.pins[i] ?? -1);
   });
   return (
     <>
+      {!data.reduced &&
+        snap.arcana &&
+        data.shot.act === "play" &&
+        [1, 2, 7].includes(snap.arcana.step) && (
+          <SpellEffects
+            seat={snap.seat}
+            key={snap.s.turn}
+            v={snap.arcana}
+            intact={snap.s.intact}
+          />
+        )}
       <Camera data={data} levels={levels} />
       <Sanctuary atlas={atlas} clouds={clouds} still={data.reduced} />
       <hemisphereLight args={["#fff4fa", "#964967", 1.63]} />

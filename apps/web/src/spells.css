@@ -1,0 +1,254 @@
+.pool.grimoire {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  text-align: center;
+  font-size: 0.97rem;
+}
+.seals button {
+  align-items: center;
+  color: #ffd891;
+  border: 1px solid #e3aa796e;
+  transition:
+    box-shadow 0.22s,
+    transform 0.22s;
+}
+.seals button svg {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 0 5px #e7c8ff58);
+}
+.seals button:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  transform: translateY(-0.12rem);
+  border-color: #ffdf97;
+  box-shadow:
+    0 0 0.94rem #f69ab879,
+    inset 0 0 0.7rem #ffbf6570;
+}
+.seals:has([aria-pressed="true"]) button[aria-pressed="false"] {
+  opacity: 0.53;
+}
+.seals button[aria-disabled="true"] {
+  cursor: default;
+}
+.grimoire small,
+.grimoire span,
+.spellDetail span {
+  font-size: 0.87rem;
+  line-height: 1.4;
+}
+.spellDetail {
+  display: grid;
+  place-items: center;
+  gap: 0.4rem;
+  border-top: 1px solid #ffffff30;
+  padding-top: 0.6rem;
+}
+.spellDetail b,
+.bloom {
+  color: #ffd98d;
+}
+.grimoire section button,
+.declare button {
+  background: #724264;
+  border: 1px solid #eeb2a880;
+  border-radius: 0.65rem;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.86rem;
+}
+.prediction,
+.declare button {
+  color: #ebcaff;
+}
+.offering {
+  color: #ffcca1;
+}
+.tile :is(.intel, .omen, .borrowed, .spellTarget) {
+  pointer-events: none;
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  bottom: 6%;
+  transform: translateX(-50%);
+  display: block;
+  white-space: nowrap;
+  font: 700 0.88rem var(--sans, sans-serif);
+  background: #092730ed;
+  color: #98fff0;
+  border: 1px solid #6afffa94;
+  border-radius: 0.55rem;
+  padding: 0.18rem 0.4rem;
+}
+.tile .treasure,
+.tile .spellTarget {
+  background: #3c2334;
+  color: #ffe39d;
+  border-color: #ffe39d;
+}
+.tile .omen {
+  left: 82%;
+  bottom: 55%;
+  color: #f4d9ff;
+  background: #451d62;
+  border-color: #cf8bf2;
+}
+.tile .borrowed,
+.tile .spellTarget {
+  bottom: 60%;
+}
+.tile.memorySpot {
+  opacity: 1 !important;
+  cursor: pointer;
+}
+.memorySpot:after {
+  content: "✧";
+  font: 2rem Georgia;
+  position: absolute;
+  color: #93f8e3;
+  inset: 24%;
+  background: #13303e91;
+  border: 1px dashed;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.reading {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 0.6rem;
+  max-width: 18rem;
+  line-height: 1.23;
+}
+.reading svg {
+  width: 2.6rem;
+  height: 2.6rem;
+  flex: none;
+}
+.reading small {
+  display: block;
+  color: #a4f6ec;
+  font-size: 0.85rem;
+  max-width: 13rem;
+}
+.reading b {
+  font: 600 1.08rem var(--serif);
+  color: #ffdfa1;
+}
+.reduced .seals button {
+  transition: none;
+}
+.reading small {
+  white-space: normal;
+}
+.spellRail {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 0.67rem;
+  position: absolute;
+  top: 16.2vh;
+  left: max(1.4vw, calc(50vw - 99vh + 1.4vw));
+  z-index: 3;
+}
+.spellRail :is(.grimoire, .legend) {
+  position: static;
+  left: auto;
+  top: auto;
+}
+.spellRail .grimoire {
+  width: 15.6rem;
+  max-height: 41.5vh;
+  gap: 0.42rem;
+  padding: 0.7rem;
+  scrollbar-color: #ecbd96 transparent;
+}
+.spellRail .legend {
+  flex-direction: row;
+  width: 15.6rem;
+  justify-content: space-around;
+  gap: 0;
+  padding: 0.76em 0.5em;
+}
+.spellRail .legend > div {
+  gap: 0.21rem;
+  font-size: 0.8rem;
+  align-items: center;
+}
+.spellRail .legend b {
+  min-width: 0;
+}
+.grimoire .seals {
+  flex-direction: column;
+  width: 100%;
+  gap: 0.28rem;
+}
+.grimoire .seals button {
+  width: 100%;
+  height: 2.57rem;
+  display: flex;
+  justify-content: flex-start;
+  padding: 0 0.22rem;
+  gap: 0.4rem;
+  background: linear-gradient(100deg, #61354e85, #3f29465c);
+  border-radius: 0.8rem;
+  box-shadow: none;
+}
+.grimoire .seals button svg {
+  width: 2.5rem;
+}
+.grimoire .seals button span {
+  font: 600 1.02rem var(--serif);
+  text-align: left;
+  color: #fff2de;
+}
+.grimoire .seals button[aria-pressed="true"] {
+  box-shadow: inset 0 0 1rem #f3ba654f;
+}
+.grimoire .spellDetail span {
+  font-size: 0.83rem;
+}
+.grimoire .spellDetail {
+  padding-top: 0.25rem;
+  gap: 0.3rem;
+}
+.grimoire .spellDetail b {
+  display: none;
+}
+.grimoire .spellDetail button {
+  padding: 0.25rem 0.55rem;
+}
+.tile .offered {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  left: 50%;
+  top: 25%;
+  color: #ffe1a3;
+  font: 1.4rem Georgia;
+  text-shadow: 0 2px 4px #240d1f;
+}
+.space .tile :is(.spellTarget, .intel, .borrowed, .omen, .offered) {
+  top: calc(var(--py) - var(--lift, 0px));
+  left: var(--px);
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  font-size: min(0.84rem, calc(var(--seal) * 0.47));
+}
+.space .tile .intel {
+  transform: translate(-50%, 2%);
+}
+.space .tile :is(.borrowed, .omen, .offered) {
+  transform: translate(-50%, -103%);
+}
+.space .tile .offered {
+  font-size: 1.27rem;
+}
+.space .tile.memorySpot:after {
+  inset: auto;
+  left: var(--px);
+  top: var(--py);
+  width: var(--seal);
+  height: var(--seal);
+  font-size: 1.45rem;
+  transform: translate(-50%, -50%);
+}

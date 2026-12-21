@@ -182,3 +182,25 @@ pub struct Claim<'info> {
     #[account(mut,seeds=[b"vault",vault.creator.as_ref(),&vault.nonce.to_le_bytes()],bump)]
     pub vault: Account<'info, Vault>,
 }
+
+#[derive(Accounts)]
+pub struct AdvanceV2<'info> {
+    pub payer: Signer<'info>,
+    #[account(mut,seeds=[b"arena",arena.vault.as_ref()],bump)]
+    pub arena: Account<'info, Arena>,
+    #[account(mut,seeds=[b"private",arena.key().as_ref(),&[BOARD]],bump)]
+    pub board: Account<'info, SecretBoard>,
+    // Each private PDA is checked against its precise seat by advance before return.
+    #[account(mut)]
+    pub p0: Box<Account<'info, Pocket>>,
+    #[account(mut)]
+    pub p1: Box<Account<'info, Pocket>>,
+    #[account(mut)]
+    pub p2: Box<Account<'info, Pocket>>,
+    #[account(mut)]
+    pub p3: Box<Account<'info, Pocket>>,
+    #[account(mut)]
+    pub p4: Box<Account<'info, Pocket>>,
+    #[account(mut)]
+    pub p5: Box<Account<'info, Pocket>>,
+}

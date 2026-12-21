@@ -15,9 +15,17 @@ export type Shot = {
   duration: number;
   pause?: number;
 };
-export const seconds = (shot: Shot) =>
+const wallSeconds = (shot: Shot) =>
   Math.max(0, ((shot.pause ?? performance.now()) - shot.start) / 1000);
 
+// World animation curves use the reference shot lengths. Compress the
+// entire shot when a live client joins late so the last tile still lands.
+export function seconds(shot: Shot) {
+  const scale = shot.act === "opening" ? 5.6 : shot.act === "flight" ? 7.2 : 0;
+  return (
+    wallSeconds(shot) * (scale && shot.duration ? scale / shot.duration : 1)
+  );
+}
 export function useSequence(paused: boolean, complete: (act: Act) => void) {
   const [shot, setShot] = useState<Shot>({
     act: "play",
@@ -45,7 +53,7 @@ export function useSequence(paused: boolean, complete: (act: Act) => void) {
     }
     const id = setTimeout(
       () => callback.current(shot.act),
-      (shot.duration - seconds(shot)) * 1000,
+      (shot.duration - wallSeconds(shot)) * 1000,
     );
     return () => clearTimeout(id);
   }, [shot, paused]);
@@ -100,9 +108,12 @@ export function Interlude({
     return (
       <div
         className="journey"
-        style={{
-          animationPlayState: shot.pause == null ? "running" : "paused",
-        }}
+        style={
+          {
+            animationPlayState: shot.pause == null ? "running" : "paused",
+            "--journey-duration": duration + "s",
+          } as React.CSSProperties
+        }
       >
         <div className="veil" />
         <div className="proclamation" role="status">

@@ -2,7 +2,7 @@ import * as T from "three";
 
 // Small real-time accents at a fixed radius in portrait space. The attack
 // animation and the resting portrait use the same six material identities.
-export function elementalAccent(index: number, ghost: boolean, guide: boolean) {
+export function elementalAccent(index: number, ghost: boolean) {
   const group = new T.Group();
   const resources: (T.Material | T.BufferGeometry)[] = [];
   function mesh(g: T.BufferGeometry, m: T.Material) {
@@ -32,14 +32,7 @@ export function elementalAccent(index: number, ghost: boolean, guide: boolean) {
   const at = (m: T.Object3D, a: number, r = 0.436) =>
     m.position.set(r * Math.cos(a), r * Math.sin(a), 0.33);
   const updates: ((t: number) => void)[] = [];
-  if (guide) {
-    const gem = mesh(new T.OctahedronGeometry(0.018), lit(0xffd692, 0xd78412));
-    gem.position.set(0, 0.23, 0.01);
-    updates.push((t) => {
-      gem.rotation.set(0.32, t * 3, 0.06);
-      gem.scale.set(0.62, 1.08 + 0.1 * Math.sin(t * 4), 0.85);
-    });
-  } else if (ghost) {
+  if (ghost) {
     const mist = light(0x8d9bfc),
       arc = mesh(new T.TorusGeometry(0.438, 0.009, 6, 40, 1.6), mist);
     arc.position.z = 0.34;

@@ -309,20 +309,6 @@ nav .active {
   display: flex;
   gap: 0.57rem;
 }
-.pool i {
-  display: grid;
-  place-items: center;
-  width: 2.4rem;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: #100d244f;
-  border: 1px dashed #f2c48677;
-  color: #f6d6a48a;
-}
-.pool i:before {
-  content: "✧";
-  font-size: 1.15rem;
-}
 .roster.panel:not(.modal) {
   top: 15.7vh;
   right: 1.4vw;
@@ -468,12 +454,12 @@ nav .active {
   pointer-events: none;
 }
 .lyra {
-  background: url(/characters/lyra.webp) no-repeat 0 0/200% 200%;
+  background: url(/characters/lyra-moon.webp) no-repeat 0 0/200% 200%;
   position: absolute;
   inset: 0;
   filter: drop-shadow(0 4px 6px #25133888);
   pointer-events: auto;
-  clip-path: polygon(12% 0, 76% 0, 99% 27%, 91% 95%, 100% 100%, 0 100%, 0 56%);
+  clip-path: polygon(17% 0, 67% 0, 73% 27%, 93% 35%, 99% 100%, 0 100%, 15% 57%);
   top: 3%;
   bottom: -3%;
 }
@@ -1470,6 +1456,7 @@ main[data-act] .journey .veil,
 main[data-act] .journey .proclamation,
 main[data-act] .journey:before,
 main[data-act] .journey:after {
+  animation-duration: var(--journey-duration);
   animation-play-state: inherit;
 }
 @keyframes sail {

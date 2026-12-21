@@ -35,7 +35,7 @@ const button = (page: Page, name: string) =>
 test("camera controls, keyboard input and private Radar across a flight", async ({
   page,
 }) => {
-  await deal(page, 48, false);
+  await deal(page, 0, false);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await start(page);
@@ -75,11 +75,11 @@ test("camera controls, keyboard input and private Radar across a flight", async 
   await expect(tile.nth(6).locator(".marker")).toHaveText("2");
   await expect(button(page, "Raise bid")).toHaveCount(0);
   await expect(page.locator(".creditReadout")).toContainText("3 / 5 credits");
-  await expect(page.locator(".pool i")).toHaveCount(3);
-  await page.locator(".spell").click();
+  await expect(page.locator(".pool .seals button")).toHaveCount(3);
+  await button(page, "Radar").click();
   await tile.nth(19).click();
-  await expect(page.locator(".clue")).toContainText("D3–E4");
-  await expect(page.locator(".spell")).toBeDisabled();
+  await expect(page.locator(".reading")).toContainText("D3–E4");
+  await expect(button(page, "Radar")).toHaveAttribute("aria-disabled", "true");
   await expect(page.locator(".creditReadout")).toContainText("1 / 5 credits");
   await button(page, "Lock in").click();
   await expect(page.locator(".recap")).toContainText("Round 1 complete");
@@ -264,45 +264,52 @@ test("WebGL context loss keeps the current choices", async ({ page }) => {
   await expect(button(page, "Lock in")).toBeEnabled();
 });
 
-test("replay uses the existing Devnet verifier and skips the practice invitation", async ({
-  page,
-}) => {
-  const { readFileSync } = await import("node:fs");
-  const match = "8iutWQPiF6fcyhZHSPQFskJc3fzbFPnrsC2HGjk7AUW7";
-  const fixture = JSON.parse(
-    readFileSync("../../tests/fixtures/" + match + ".json", "utf8"),
-  );
-  const owner = JSON.parse(
-    readFileSync("../../packages/sdk/src/idl.json", "utf8"),
-  ).address;
-  await page.route("https://rpc.magicblock.app/**", async (route) => {
-    const { method, params, id } = route.request().postDataJSON();
-    expect(method).toBe("getAccountInfo");
-    const data = params[0] === match ? fixture.vault : fixture.arena;
-    await route.fulfill({
-      json: {
-        jsonrpc: "2.0",
-        id,
-        result: {
-          context: { slot: 1 },
-          value: {
-            data: [data, "base64"],
-            owner,
-            lamports: 1,
-            executable: false,
-            rentEpoch: 1,
+for (const [version, match] of [
+  [1, "8iutWQPiF6fcyhZHSPQFskJc3fzbFPnrsC2HGjk7AUW7"],
+  [2, "9NZp31WVCmQN4QfRWh3wc4mTgNfzsbBzzjrvh7eMrkt7"],
+] as const)
+  test(
+    "Devnet v" + version + " replay verifies and skips the practice invitation",
+    async ({ page }) => {
+      const { readFileSync } = await import("node:fs");
+
+      const fixture = JSON.parse(
+        readFileSync("../../tests/fixtures/" + match + ".json", "utf8"),
+      );
+      const owner =
+        version === 1
+          ? "66EmNgjmUQfFXUcrygHDKehHVfUpGnQXK4fMk7wveFzF"
+          : JSON.parse(readFileSync("../../packages/sdk/src/idl.json", "utf8"))
+              .address;
+      await page.route("https://rpc.magicblock.app/**", async (route) => {
+        const { method, params, id } = route.request().postDataJSON();
+        expect(method).toBe("getAccountInfo");
+        const data = params[0] === match ? fixture.vault : fixture.arena;
+        await route.fulfill({
+          json: {
+            jsonrpc: "2.0",
+            id,
+            result: {
+              context: { slot: 1 },
+              value: {
+                data: [data, "base64"],
+                owner,
+                lamports: 1,
+                executable: false,
+                rentEpoch: 1,
+              },
+            },
           },
-        },
-      },
-    });
-  });
-  await page.goto("/#" + match);
-  await button(page, "Watch match").click();
-  await button(page, "Verify replay").click();
-  await expect(page.locator(".results")).toContainText("Verified");
-  await expect(page.locator(".tile.color1")).toHaveCount(5);
-  await expect(page.locator(".tile.color2")).toHaveCount(4);
-});
+        });
+      });
+      await page.goto("/#" + match);
+      await button(page, "Watch match").click();
+      await button(page, "Verify replay").click();
+      await expect(page.locator(".results")).toContainText("Verified");
+      await expect(page.locator(".tile.color1")).toHaveCount(5);
+      await expect(page.locator(".tile.color2")).toHaveCount(4);
+    },
+  );
 
 test("practice deals remain private before any turns resolve", async ({
   page,
@@ -326,8 +333,8 @@ test("five-turn Practice record reaches collapse, allows hovering over holes and
   await deal(page, 48);
   await start(page);
   const tile = page.locator(".tile");
-  await page.locator(".spell").click();
-  await tile.nth(6).click();
+  await button(page, "Sacrificial Stone").click();
+  for (const t of [6, 7, 8]) await tile.nth(t).click();
   for (const i of [12, 6, 14]) await tile.nth(i).click();
   await button(page, "Lock in").click();
   await expect(page.locator(".recap")).toContainText("Round 1 complete");
@@ -384,21 +391,21 @@ test("five-turn Practice record reaches collapse, allows hovering over holes and
 test("Excalibur tie, rune reveal and independent credit balance", async ({
   page,
 }) => {
-  await deal(page, 21);
+  await deal(page, 3);
   await start(page);
   const tile = page.locator(".tile");
-  await page.locator(".spell").click();
+  await button(page, "Stone Whisperer").click();
   await tile.nth(6).click();
-  await tile.nth(4).click();
+  await tile.nth(7).click();
   await button(page, "Lock in").click();
-  await expect(page.locator(".duelPanel")).toContainText("E1 is contested");
+  await expect(page.locator(".duelPanel")).toContainText("C2 is contested");
   await page.keyboard.press("e");
   await expect(page.locator(".bladeCard")).toHaveCount(5);
   await expect(page.locator(".bladeCard:disabled")).toHaveCount(0);
   await button(page, "Excalibur, power 5").click();
   await expect(page.locator(".duelPanel")).toContainText("Highest swords tied");
   await expect(page.locator(".runeDraw")).toHaveCount(2);
-  await expect(page.locator(".duelPanel")).toContainText("You win E1");
+  await expect(page.locator(".duelPanel")).toContainText("You win C2");
   await expect(page.locator(".recap")).toBeVisible();
   await expect(page.locator(".intro")).toContainText("Round 2");
   await expect(page.locator(".creditReadout")).toContainText("2 / 5 credits");
@@ -407,15 +414,15 @@ test("Excalibur tie, rune reveal and independent credit balance", async ({
     /Excalibur/,
   );
   await button(page, "Turn history").click();
-  await expect(page.locator(".logEntry").first()).toContainText(
-    "Excalibur (rune 2)",
-  );
+  await expect(
+    page.locator(".logEntry").filter({ hasText: "Elio won" }),
+  ).toContainText("Excalibur (rune 2)");
   await page.keyboard.press("Escape");
   await page.locator(".member.me").click();
   await expect(page.locator(".hand")).toHaveCount(6);
   await expect(page.locator(".hand").first().locator(".used")).toHaveText("5");
   await page.keyboard.press("Escape");
-  await tile.nth(6).click();
+  await tile.nth(11).click();
   await button(page, "Lock in").click();
   await expect(page.locator(".choice")).toBeVisible();
   await page.keyboard.press("e");
@@ -452,9 +459,9 @@ test("everyone retreats, reserved tiles stay locked and second collision forces 
 test("a three-way duel times out to the weakest sword and respects ranked backups", async ({
   page,
 }) => {
-  await deal(page, 18);
+  await deal(page, 5);
   await start(page);
-  await page.locator(".tile").nth(17).click();
+  await page.locator(".tile").nth(9).click();
   await page.locator(".tile").nth(6).click();
   await button(page, "Lock in").click();
   await expect(page.locator(".opponents .face")).toHaveCount(3);
@@ -468,7 +475,7 @@ test("a three-way duel times out to the weakest sword and respects ranked backup
 test("decision timeout retreats and repick timeout takes a legal backup", async ({
   page,
 }) => {
-  await deal(page, 21);
+  await deal(page, 3);
   await page.addInitScript(() =>
     localStorage.setItem(
       "wi:display",

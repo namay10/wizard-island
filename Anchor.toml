@@ -1,8 +1,8 @@
 [programs.devnet]
-wizard_island = "66EmNgjmUQfFXUcrygHDKehHVfUpGnQXK4fMk7wveFzF"
+wizard_island = "22MbfTzAfm39JFeTzwWiCCC2dH9Dg59dFeu9hePVcQnL"
 
 [programs.localnet]
-wizard_island = "66EmNgjmUQfFXUcrygHDKehHVfUpGnQXK4fMk7wveFzF"
+wizard_island = "22MbfTzAfm39JFeTzwWiCCC2dH9Dg59dFeu9hePVcQnL"
 
 [provider]
 cluster = "devnet"

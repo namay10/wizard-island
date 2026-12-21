@@ -2,7 +2,12 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
 import nacl from "tweetnacl";
 import { Connection, PublicKey } from "@solana/web3.js";
-import { account, DEVNET } from "../../../packages/sdk/src/index.ts";
+import {
+  account,
+  DEVNET,
+  LEGACY,
+  PROGRAM,
+} from "../../../packages/sdk/src/index.ts";
 import {
   cooldown,
   invitation,
@@ -22,7 +27,14 @@ const lifetime = 2 * 60 * 60 * 1000;
 const key = () => randomBytes(32).toString("hex");
 const connection = new Connection(DEVNET, "confirmed");
 async function seatFor(match: string, player: string) {
-  const vault = await account(connection, new PublicKey(match), "Vault");
+  const key = new PublicKey(match);
+  const owner = (await connection.getAccountInfo(key))?.owner;
+  const vault = await account(
+    connection,
+    key,
+    "Vault",
+    owner?.equals(LEGACY) ? LEGACY : PROGRAM,
+  );
   if (vault.count !== 6) return -1;
   return vault.players.findIndex((p: PublicKey) => p.toBase58() === player);
 }

@@ -170,6 +170,23 @@ export function useSound(storm: boolean) {
   );
   return {
     sound,
+    castCue: (id: number) => {
+      if (!audio) return;
+      const scales = [
+        [440, 554, 660, 880, 1108],
+        [247, 370, 494, 740, 370],
+        [415, 830, 621],
+        [392, 523, 587, 330],
+        [220, 330, 466, 659, 988],
+        [494, 659, 740, 988, 1318],
+        [370, 554, 830, 740],
+        [988, 784, 622, 494, 392],
+        [554, 740, 1109],
+      ];
+      scales[id]?.forEach((f, i) =>
+        note(f, i * (id === 7 ? 0.19 : 0.123), 0.92, 0.047),
+      );
+    },
     audio,
     music,
     toggleEffects: () => {

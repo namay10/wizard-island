@@ -1,6 +1,6 @@
 # Wizard Island
 
-A six-player strategy game on a persistent 5 × 4 island. The Solana program and browser Practice share the Rust board resolver. Practice adds a wallet-free duel and credit system before tiles are revealed. A separate TypeScript verifier replays the settled account data.
+A six-player strategy game on a persistent 5 × 4 island. The Solana program and browser Practice share the Rust board resolver. Practice and [Devnet v2](docs/devnet.md) share a spell draw, timed sword duels and credit rules. A separate TypeScript verifier replays the settled account data.
 
 **Devnet only.** The last-distance tie rule is a recorded demo policy. No production network or mainnet ruleset is supported. Use test wallets and devnet SOL only.
 
@@ -17,9 +17,9 @@ Open the printed local address. Practice deals a fresh island against five bots.
 
 ### Desktop controls
 
-The invitation opens Practice or Devnet. Pick a wizard portrait and choose **Start practice**. The three future spell slots are placeholders.
+The invitation opens Practice or Devnet. Pick a wizard portrait and choose **Start practice**. Each Landing round offers three spells to every player. Select a spell to read its instructions. You can also lock your pin without buying one.
 
-- **Credits** start at 3 each match. Surviving a round earns 1, up to 5. Radar costs 2 credits and works once per match. Only a successful scan spends credits. The placeholder slots show the same price. Collapse still charges 1 credit for Hold before survival income.
+- **Credits** start at 3 each match. Surviving a round earns 1, up to 5. One successful cast per Landing costs 2 credits. The draw rotates between rounds. Radar, Sacrificial Stone and Borrowed Time appear in at most one shared offer per match. Collapse still charges 1 credit for Hold before survival income.
 - **Contested tiles** give you 3 seconds to retreat (Q, also the default) or duel (E). A sole defender keeps the tile. Retreating wizards have 5 seconds to click another available tile. The default is their first available backup. If they clash again they must duel.
 - **Sword duels** cost zero credits. Each wizard chooses one of five swords in 5 seconds, with keys 1–5 or a click. The weakest available sword plays on timeout. Played swords are spent for the rest of the match. An empty hand gets a reusable wooden sword of power 1. Highest power wins. Only tied leaders automatically draw distinct runes. The highest rune wins. Losers land on remaining ranked backups.
 - Click a **name** in the roster to inspect swords and credits. **Turn history** records retreats, swords, rune draws, final positions for displaced players and eliminations.
@@ -29,12 +29,27 @@ The invitation opens Practice or Devnet. Pick a wizard portrait and choose **Sta
 
 - Drag to orbit, scroll to zoom, and right-drag or Shift-drag to pan. The camera returns to your chosen view after each cloud flight.
 - Use **1** for Adventure (48° elevation and 43° rotation), **2** for Tactical, **3** for Cinematic, or **R** to reset. The bottom-right controls offer the same views. Use **Skip intro** to go straight to the first selection.
-- The recap shows who fell and why. It advances automatically. The next Practice timer starts once the remaining tiles reassemble. In Devnet, active players see a compact summary while the next timer runs.
+- The recap shows who fell and why. It advances automatically. The next Practice timer starts once the remaining tiles reassemble. Devnet v2 reserves presentation time before the next input clock opens. Devnet v1 retains a compact summary.
 - Disable **Cinematics** to skip flights or use **Reduced** motion to shorten the reveal too.
 - Use Tab and Enter to select tiles. Escape closes a dialog or clears your selection.
 - Open Settings for graphics quality, 2D mode, Lyra’s guidance, motion and sound. Music and effects are off by default.
 
-[Compare the latest desktop changes](../prepdocs/wizard-island-design/15-living-wizards/index.html) or see the [design changelog](../prepdocs/wizard-island-design/DESIGN-CHANGELOG.md). Desktop and laptop layouts target 1280 × 720 and larger. Mobile is deferred.
+[Preview Lyra in 3D](../prepdocs/wizard-island-design/17-lyra/index.html), [compare the living portraits](../prepdocs/wizard-island-design/15-living-wizards/index.html) or see the [design changelog](../prepdocs/wizard-island-design/DESIGN-CHANGELOG.md). Desktop and laptop layouts target 1280 × 720 and larger. Mobile is deferred.
+
+### Spells
+
+| Spell | What you do |
+| --- | --- |
+| Radar | Inspect a 2 × 2 square for at least one remaining red. |
+| Reconstruction | Select a broken tile. Learn how many intact edge neighbours share its colour. |
+| Stone Whisperer | Check whether one intact tile is grey. |
+| Sacrificial Stone | Offer three tiles publicly. An owl discards one privately, preferring a red. None is removed from play. |
+| Forbidden Knowledge | See two exact colours. You cannot land on either tile this round, including backups. |
+| Moonflower | Plant a 2 × 2 region. Survive to the next turn to learn one remaining green there, if any. |
+| False Prophecy | Privately check safety and publish a blessing or curse. Violet claims can be bluffs. An undeclared prophecy defaults to a curse at timeout. |
+| Borrowed Time | Lock your provisional pin. After selection, take up to ten shared seconds to change it while viewing non-borrowers’ primaries. If everyone borrows, all casts are refunded and the window is skipped. |
+
+Turquoise marks verified clues, gold marks treasure and violet shows player claims. No new spells are drawn during Collapse. Credits have no cash value.
 
 ### Live chat
 
@@ -59,19 +74,18 @@ pnpm keeper <match-address>
 The default sponsor is `~/.config/solana/id.json`. Override it with `WIZARD_WALLET`. Use a funded devnet test keypair. The sponsor pays account rent, setup costs and transaction fees and funds the test seats. The six separate keypairs in `.wallets/` each sign their own deposit, private actions and claim. The fee payer can spend devnet SOL. The command checks the cluster genesis hash before sending.
 
 ```sh
-pnpm demo
+pnpm cli demo-v2
 pnpm cli status <match-address>
 pnpm cli verify <match-address>
 ```
 
-If interrupted, resume with `pnpm cli demo <match-address>` using the same wallet directory. The last created address is in `.wallets/latest`. The default RPC is MagicBlock's devnet endpoint. Set `DEVNET_RPC=https://api.devnet.solana.com` for an alternate connection. Never share wallet files, live secrets, signed tokens or deployment keypairs.
+If interrupted, resume with `pnpm cli demo-v2 <match-address>` using the same wallet directory. The last created address is in `.wallets/latest`. The default RPC is MagicBlock's devnet endpoint. Set `DEVNET_RPC=https://api.devnet.solana.com` for an alternate connection. Never share wallet files, live secrets, signed tokens or deployment keypairs.
 
-The following independent runs exercise other live scenarios. A fresh VRF result is requested for each match. Random boards can produce different outcomes.
+The v1 compatibility driver remains available as `pnpm cli demo`. The following independent runs exercise other live scenarios. A fresh VRF result is requested for each match. Random boards can produce different outcomes.
 
 ```sh
-OFFLINE_SEAT=5 pnpm demo
-RADAR_BOTS=1 GROUP_BOTS=1 pnpm demo
-SESSION_TEST=1 pnpm demo
+KEEPER_TEST=1 OFFLINE_SEAT=5 pnpm cli demo-v2
+SESSION_TEST=1 pnpm cli demo-v2
 pnpm cli refund-demo
 ```
 
@@ -82,12 +96,14 @@ The offline variant omits the selected seat's opening move. The refund variant d
 Each terminal uses its own `WIZARD_WALLET`. Run one keeper alongside the players. Issue each action only during its eligible window. Tiles accept either A1–E4 or 0–19 in row-major order.
 
 ```sh
-pnpm cli create
+pnpm cli create-v2
 pnpm cli join <match-address>
 pnpm cli status <match-address>
 pnpm cli reveal <match-address>
-pnpm cli scan <match-address> B2
-pnpm cli land <match-address> 1 C4 B3 A1
+pnpm cli spell <match-address> "Stone Whisperer" B2
+pnpm cli pin <match-address> C4 B3 A1
+pnpm cli respond <match-address> duel
+pnpm cli respond <match-address> 5
 pnpm cli cast <match-address> E1 A1
 pnpm cli cast <match-address> E1 hold
 pnpm cli tick <match-address>
@@ -95,7 +111,7 @@ pnpm cli claim <match-address>
 pnpm cli refund <match-address>
 ```
 
-`reveal` sends the join secret through the authenticated private rollup after all seven permissions are active. A player can reconnect with the original keypair and inspect their seat, lock status, current private action and original Radar clue. A lost pregame secret cannot be recreated. After a setup timeout the correct path is a refund.
+`reveal` sends the join secret through the authenticated private rollup after all seven permissions are active. A player can reconnect with the original keypair and inspect their seat, lock status, current private action, spell receipt and prior clues. Use `declare <match-address> bless` or `curse` after False Prophecy. Use `respond <match-address> B3` for a replacement or extra pin. A lost pregame secret cannot be recreated. After a setup timeout the correct path is a refund.
 
 ## Build and test
 
@@ -112,7 +128,7 @@ pnpm local-validator
 - `pnpm build` compiles both the devnet SBF v3 program and the LiteSVM v0 binary from the same source. It rejects drift from the client IDL.
 - `pnpm build:web` recompiles practice to WebAssembly and produces `apps/web/dist`.
 - `pnpm test:all` runs Rust tests, TypeScript checks, the independent verifier, LiteSVM, browser engine tests and recorded devnet acceptance cases. LiteSVM injects the external VRF, permission and delegation boundary in the host harness. The deployed program contains no fixture instructions.
-- `pnpm local-validator` starts an isolated validator on loopback port 18999, confirms a real deposit and duplicate rejection and stops the validator.
+- `pnpm local-validator` starts an isolated validator on loopback port 18999, checks six v2 deposits, the locked roster and duplicate rejection and stops the validator.
 - `pnpm evidence <match-address> ...` downloads only fully claimed, closed public account records, verifies the match or refund and saves regression fixtures. Devnet history may be reset. The fixture tests continue to work offline.
 
 ## Desktop regression tests

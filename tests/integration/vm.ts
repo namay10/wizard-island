@@ -26,11 +26,11 @@ export class MatchVM {
   readonly secrets = seats.map((i) => Buffer.alloc(32, i + 100));
   readonly vault = deriveVault(this.players[0].publicKey, 1n);
   readonly arena = arenaOf(this.vault);
-  constructor() {
+  constructor(readonly version = 1) {
     this.svm.addProgramFromFile(PROGRAM, "target/litesvm/wizard_island.so");
     for (const p of this.players) this.svm.airdrop(p.publicKey, 2_000_000_000n);
     this.call("initialize_config");
-    this.call("create_match", 0, { nonce: 1n });
+    this.call(version === 2 ? "create_v2" : "create_match", 0, { nonce: 1n });
   }
   read(key: PublicKey, type: string) {
     return coder.accounts.decode(
@@ -115,7 +115,7 @@ export class MatchVM {
         opened: 127,
         vrf,
       },
-      6144,
+      this.version === 2 ? 8704 : 6144,
     );
     const blank = Buffer.alloc(0);
     await this.inject(
@@ -127,7 +127,7 @@ export class MatchVM {
         pending: blank,
         history: blank,
       },
-      4608,
+      this.version === 2 ? 5632 : 4608,
     );
     for (const i of seats)
       await this.inject(
@@ -140,7 +140,7 @@ export class MatchVM {
           session: PublicKey.default,
           expires: v.nonce,
         },
-        128,
+        this.version === 2 ? 192 : 128,
       );
     this.call("submit_secret", 0, { secret: [...this.secrets[1]] }, true);
     for (const i of seats)

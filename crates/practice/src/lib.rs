@@ -1,4 +1,5 @@
 //! Wallet-free practice against five bots. This build has no access to live matches.
+mod arcade;
 mod duels;
 use duels::*;
 use game_engine::*;
@@ -15,7 +16,7 @@ struct Practice {
     landing: Landing,
     hands: [u8; 6],
     credits: [u8; 6],
-    bytes: [u8; 256],
+    bytes: [u8; 384],
     random: u32,
 }
 impl Practice {
@@ -27,7 +28,7 @@ impl Practice {
             landing: Landing::default(),
             hands: [FULL_HAND; 6],
             credits: [3; 6],
-            bytes: [0; 256],
+            bytes: [0; 384],
             random: 1,
         }
     }

@@ -1,5 +1,5 @@
 {
-  "address": "66EmNgjmUQfFXUcrygHDKehHVfUpGnQXK4fMk7wveFzF",
+  "address": "22MbfTzAfm39JFeTzwWiCCC2dH9Dg59dFeu9hePVcQnL",
   "metadata": {
     "name": "wizard_island",
     "version": "0.1.0",
@@ -48,6 +48,86 @@
         }
       ],
       "args": []
+    },
+    {
+      "name": "advance_v2",
+      "discriminator": [
+        224,
+        201,
+        83,
+        60,
+        110,
+        45,
+        198,
+        249
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "signer": true
+        },
+        {
+          "name": "arena",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  114,
+                  101,
+                  110,
+                  97
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "arena.vault",
+                "account": "Arena"
+              }
+            ]
+          }
+        },
+        {
+          "name": "board",
+          "writable": true
+        },
+        {
+          "name": "p0",
+          "writable": true
+        },
+        {
+          "name": "p1",
+          "writable": true
+        },
+        {
+          "name": "p2",
+          "writable": true
+        },
+        {
+          "name": "p3",
+          "writable": true
+        },
+        {
+          "name": "p4",
+          "writable": true
+        },
+        {
+          "name": "p5",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "turn",
+          "type": "u8"
+        },
+        {
+          "name": "step",
+          "type": "u8"
+        }
+      ]
     },
     {
       "name": "authorize_session",
@@ -477,6 +557,102 @@
       ]
     },
     {
+      "name": "create_v2",
+      "discriminator": [
+        214,
+        144,
+        76,
+        236,
+        95,
+        139,
+        49,
+        180
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "payer"
+              },
+              {
+                "kind": "arg",
+                "path": "nonce"
+              }
+            ]
+          }
+        },
+        {
+          "name": "arena",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  114,
+                  101,
+                  110,
+                  97
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "vault"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "nonce",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "delegate_match",
       "discriminator": [
         30,
@@ -546,38 +722,38 @@
             "program": {
               "kind": "const",
               "value": [
-                75,
-                161,
-                231,
-                35,
-                169,
-                192,
-                244,
+                15,
+                52,
+                142,
+                188,
+                109,
+                102,
+                122,
+                137,
+                126,
+                176,
+                180,
+                175,
+                8,
+                157,
+                166,
+                12,
+                245,
+                171,
+                197,
+                212,
+                167,
+                165,
                 90,
-                45,
-                190,
-                215,
-                215,
-                208,
-                150,
-                43,
-                182,
-                83,
-                22,
-                182,
-                207,
-                45,
-                41,
-                177,
-                84,
-                248,
-                213,
-                227,
-                129,
-                1,
-                153,
-                5,
-                200
+                113,
+                35,
+                6,
+                237,
+                31,
+                59,
+                7,
+                148,
+                185
               ]
             }
           }
@@ -681,7 +857,7 @@
         },
         {
           "name": "owner_program",
-          "address": "66EmNgjmUQfFXUcrygHDKehHVfUpGnQXK4fMk7wveFzF"
+          "address": "22MbfTzAfm39JFeTzwWiCCC2dH9Dg59dFeu9hePVcQnL"
         },
         {
           "name": "delegation_program",
@@ -1204,6 +1380,83 @@
         {
           "name": "index",
           "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "play_v2",
+      "discriminator": [
+        125,
+        27,
+        201,
+        109,
+        109,
+        76,
+        16,
+        25
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "signer": true
+        },
+        {
+          "name": "arena",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  114,
+                  101,
+                  110,
+                  97
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "arena.vault",
+                "account": "Arena"
+              }
+            ]
+          }
+        },
+        {
+          "name": "board",
+          "writable": true
+        },
+        {
+          "name": "pocket",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "seat",
+          "type": "u8"
+        },
+        {
+          "name": "turn",
+          "type": "u8"
+        },
+        {
+          "name": "step",
+          "type": "u8"
+        },
+        {
+          "name": "op",
+          "type": "u8"
+        },
+        {
+          "name": "args",
+          "type": {
+            "array": [
+              "u8",
+              20
+            ]
+          }
         }
       ]
     },

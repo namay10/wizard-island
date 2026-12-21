@@ -40,7 +40,7 @@ export const arsenal = (hand: number) =>
         .join(", ")
     : blades[0];
 
-type Frame = {
+export type Frame = {
   prompt: Prompt;
   next: Snapshot;
   step: "prompt" | "reveal" | "sudden";
@@ -284,11 +284,11 @@ export function Duel({
   const picking = step === "prompt",
     decision = picking && stage === 4,
     replacing = picking && stage === 5;
-  const hand = next.practice!.hands[0];
+  const hand = next.practice!.hands[next.seat];
   const record = next.practice!.clashes.at(-1);
   const sudden = step === "sudden";
   const fight = stage === 6;
-  const clash = record?.claim[0] ?? NONE;
+  const clash = record?.claim[next.seat] ?? NONE;
   const assigned = next.history.at(-1)?.assigned;
   const tied = !picking && fight && players.some((i) => record!.sudden[i]);
   const winner = assigned?.indexOf(clash) ?? -1;
@@ -306,7 +306,7 @@ export function Duel({
           : "You moved to " + tileName(clash)
         : tied && !sudden
           ? "Highest swords tied"
-          : (winner === 0 ? "You win " : who(winner) + " wins ") +
+          : (winner === next.seat ? "You win " : who(winner) + " wins ") +
             tileName(tile);
   useLayoutEffect(() => {
     if (replacing)
@@ -368,7 +368,7 @@ export function Duel({
             {players.map((i) => (
               <span key={i}>
                 <Portrait index={avatar(i)} />
-                {i === 0 ? "You" : who(i)}
+                {i === next.seat ? "You" : who(i)}
               </span>
             ))}
           </div>
@@ -453,7 +453,7 @@ export function Duel({
                     <strong>{sudden ? "Rune draw" : blades[power]}</strong>
                     <span>
                       <Portrait index={avatar(i)} />
-                      {i === 0 ? "You" : who(i)}
+                      {i === next.seat ? "You" : who(i)}
                       {won && <Crown />}
                     </span>
                   </div>
@@ -464,9 +464,11 @@ export function Duel({
               {tied && !sudden
                 ? "Tied leaders draw unique runes. Highest rune wins."
                 : (sudden ? "Highest rune wins. " : "") +
-                  (winner === 0
+                  (winner === next.seat
                     ? "You keep the tile."
-                    : "Your backup is " + tileName(assigned![0]) + ".") +
+                    : "Your backup is " +
+                      tileName(assigned![next.seat]) +
+                      ".") +
                   " No credits spent."}
             </p>
           </>

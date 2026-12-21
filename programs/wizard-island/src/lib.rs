@@ -19,7 +19,7 @@ use ephemeral_rollups_sdk::{
     },
 };
 use game_engine as engine;
-declare_id!("66EmNgjmUQfFXUcrygHDKehHVfUpGnQXK4fMk7wveFzF");
+declare_id!("22MbfTzAfm39JFeTzwWiCCC2dH9Dg59dFeu9hePVcQnL");
 const TEE: Pubkey = pubkey!("MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo");
 const LOBBY: u8 = 0;
 const LOCKED: u8 = 1;
@@ -33,9 +33,9 @@ const SETUP: u8 = 0;
 const COMMITTED: u8 = 4;
 const ABORTED: u8 = 5;
 const BOARD: u8 = 6;
-const ARENA_SPACE: usize = 6144;
-const SECRET_SPACE: u32 = 4608;
-const POCKET_SPACE: u32 = 128;
+const ARENA_SPACE: usize = 8704;
+const SECRET_SPACE: u32 = 5632;
+const POCKET_SPACE: u32 = 192;
 
 #[ephemeral]
 #[program]
@@ -55,7 +55,9 @@ pub mod wizard_island {
         let v = &mut a.vault;
         v.creator = a.payer.key();
         v.nonce = nonce;
-        v.version = a.config.version;
+        if v.version != 2 {
+            v.version = a.config.version;
+        }
         v.deadline = after(300)?;
         a.arena.vault = v.key();
         a.arena.version = v.version;
@@ -68,6 +70,23 @@ pub mod wizard_island {
         )?;
         event(v);
         Ok(())
+    }
+    pub fn create_v2(ctx: Context<CreateMatch>, nonce: u64) -> Result<()> {
+        ctx.accounts.vault.version = 2;
+        create_match(ctx, nonce)
+    }
+    pub fn play_v2(
+        ctx: Context<PrivateAction>,
+        seat: u8,
+        turn: u8,
+        step: u8,
+        op: u8,
+        args: [u8; 20],
+    ) -> Result<()> {
+        v2::act(ctx.accounts, seat, turn, step, op, args)
+    }
+    pub fn advance_v2(ctx: Context<AdvanceV2>, turn: u8, step: u8) -> Result<()> {
+        v2::advance(ctx.accounts, turn, step)
     }
     pub fn join_match(ctx: Context<Join>, commitment: [u8; 32]) -> Result<()> {
         let a = ctx.accounts;
@@ -244,9 +263,12 @@ pub mod wizard_island {
         g.phase = LAND;
         g.turn = 1;
         g.deadline = after(30)?;
+        if g.version == 2 {
+            v2::start(a, &b)?;
+        }
         emit!(BoardReady {
-            vault: g.vault,
-            commitment: g.board_hash
+            vault: a.arena.vault,
+            commitment: a.arena.board_hash
         });
         Ok(())
     }
@@ -264,7 +286,7 @@ pub mod wizard_island {
             Fault::Phase
         );
         if g.phase != SETUP {
-            rules(decode::<State>(&g.state)?.eligible(seat as usize))?;
+            rules(decode::<State>(&g.state[..76])?.eligible(seat as usize))?;
         }
         require!(
             session == Pubkey::default() || !g.players.contains(&session),
@@ -315,10 +337,13 @@ pub mod wizard_island {
         let a = ctx.accounts;
         let g = &mut a.arena;
         require!(g.phase == DONE, Fault::Phase);
-        let p: Pending = decode(&a.board.pending)?;
+
         g.disclosure = encode(&a.board.secrets)?;
         g.disclosure.extend_from_slice(&a.board.layout);
-        g.disclosure.extend_from_slice(&encode(&p.scans)?);
+        if g.version == 1 {
+            let p: Pending = decode(&a.board.pending)?;
+            g.disclosure.extend_from_slice(&encode(&p.scans)?);
+        }
         g.disclosure.extend_from_slice(&a.board.history);
         g.phase = COMMITTED;
         Ok(())
@@ -376,7 +401,8 @@ pub mod wizard_island {
                 && !g.disclosure.is_empty(),
             Fault::Phase
         );
-        let s: State = decode(&g.state)?;
+        require!(g.version == v.version, Fault::Identity);
+        let s: State = decode(&g.state[..76])?;
         require!(
             s.phase == DONE
                 && s.alive.count_ones() == 1
@@ -407,6 +433,7 @@ pub mod wizard_island {
 }
 
 mod accounts_data;
+mod v2;
 use accounts_data::*;
 mod transitions;
 use transitions::*;

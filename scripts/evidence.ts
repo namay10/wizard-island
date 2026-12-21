@@ -1,6 +1,7 @@
 import { Connection, PublicKey } from "@solana/web3.js";
 import {
   PROGRAM,
+  LEGACY,
   DEVNET,
   arenaOf,
   coder,
@@ -13,8 +14,10 @@ import { writeFileSync } from "node:fs";
 const c = new Connection(DEVNET, "confirmed");
 for (const key of process.argv.slice(2)) {
   const id = new PublicKey(key);
-  const [vault, game] = await c.getMultipleAccountsInfo([id, arenaOf(id)]);
-  if (!vault?.owner.equals(PROGRAM) || !game?.owner.equals(PROGRAM))
+  const vault = await c.getAccountInfo(id),
+    program = vault?.owner.equals(LEGACY) ? LEGACY : PROGRAM,
+    game = await c.getAccountInfo(arenaOf(id, program));
+  if (!vault?.owner.equals(program) || !game?.owner.equals(program))
     throw Error("Expected returned program-owned accounts");
   const v = coder.accounts.decode("Vault", vault.data),
     g = coder.accounts.decode("Arena", game.data);
@@ -34,8 +37,12 @@ for (const key of process.argv.slice(2)) {
       n = 6,
       b = 20;
     for (let i = 0; i < result.turns; i++) {
-      const o = outcome(g.outcomes.subarray(38 * i, 38 * i + 38)),
-        auto = g.disclosure[274 + i * 165 + 126];
+      const start = (g.version === 2 ? 62 : 38) * i,
+        o = outcome(g.outcomes.subarray(start, start + 38)),
+        auto =
+          g.disclosure[
+            g.version === 2 ? 232 + 220 * i + 192 : 274 + i * 165 + 126
+          ];
       console.log(
         i + 1,
         phase,

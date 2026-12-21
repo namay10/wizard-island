@@ -417,14 +417,6 @@ button.bladeCard:enabled:hover .blade {
   :is(.controls, .roster, .intro, .pool, .guide, .legend, header, footer) {
   visibility: hidden;
 }
-.practice .spell small {
-  display: block;
-  font-size: 0.78rem;
-  color: #d8e9fb;
-}
-.practice .spell div {
-  text-align: left;
-}
 .creditReadout {
   border-inline: 1px solid #e9b96b70;
   display: flex;
@@ -444,10 +436,6 @@ button.bladeCard:enabled:hover .blade {
   display: block;
   font-size: 0.77rem;
   color: #e5c6d8;
-}
-.pool .future {
-  font-size: 0.78rem;
-  color: #e9ccdf;
 }
 .logEntry {
   display: block;

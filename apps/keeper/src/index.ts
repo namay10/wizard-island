@@ -1,6 +1,6 @@
 import {
   Client,
-  PROGRAM,
+  viewV2,
   sleep,
   state,
   DEVNET,
@@ -17,8 +17,11 @@ export function signer(
     Uint8Array.from(JSON.parse(readFileSync(path, "utf8"))),
   );
 }
-export async function step(c: Client) {
-  const v = await c.lobby();
+export async function step(
+  c: Client,
+  lobby?: Awaited<ReturnType<Client["lobby"]>>,
+) {
+  const v = lobby ?? (await c.lobby());
   const expired = (d: any) => Date.now() / 1000 >= Number(d);
   if (v.stage === 0 && v.count === 6) return c.l1("lock_roster");
   if (v.stage < 4 && expired(v.deadline)) return c.l1("cancel_match");
@@ -26,7 +29,7 @@ export async function step(c: Client) {
   if (v.stage === 3) return c.l1("delegate_match");
   if (v.stage === 4) {
     const info = await c.base.getAccountInfo(c.arena);
-    if (info?.owner.equals(PROGRAM)) {
+    if (info?.owner.equals(c.program)) {
       const g = await c.game(true);
       if (g.phase === 4) return c.l1("finalize_settlement");
       if (g.phase === 5) return c.l1("cancel_match");
@@ -40,6 +43,15 @@ export async function step(c: Client) {
           return c.play("open_private", { index });
       if (g.received === 63) return c.play("initialize_board");
     } else if (g.phase === 1 || g.phase === 2) {
+      if (g.version === 2) {
+        const view = viewV2(g.state);
+        if (
+          view.required === g.locked ||
+          Date.now() + (await c.rollupDrift()) >= Number(g.deadline) * 1000
+        )
+          return c.advanceV2(g.turn, view.step);
+        return;
+      }
       if (state(g.state).alive === g.locked)
         return c.play("resolve_turn", { turn: g.turn });
       if (expired(g.deadline))
@@ -54,10 +66,11 @@ export async function watch(c: Client) {
   let delay = 1000;
   while (true) {
     try {
-      if ((await c.lobby()).stage === 7) return;
-      const sig = await step(c);
+      const lobby = await c.lobby();
+      if (lobby.stage === 7) return;
+      const sig = await step(c, lobby);
       if (sig) console.log(String(c.vault), sig);
-      delay = sig ? 1500 : 3000;
+      delay = sig ? 240 : lobby.stage === 4 ? 480 : 2400;
     } catch (err) {
       console.warn(
         "Rechecking state",

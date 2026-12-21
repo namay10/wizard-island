@@ -2,6 +2,8 @@ import { PublicKey, Connection } from "@solana/web3.js";
 import {
   Client,
   PROGRAM,
+  LEGACY,
+  pda,
   DEVNET,
   account,
   deriveVault,
@@ -13,6 +15,11 @@ import {
   intactTiles,
   type Wallet,
 } from "../../../packages/sdk/src/index.ts";
+import {
+  viewV2,
+  decodeClash,
+  type Arcana,
+} from "../../../packages/sdk/src/v2.ts";
 import { verify } from "../../../packages/verifier/src/index.ts";
 import { Buffer } from "buffer";
 export type GameState = ReturnType<typeof state>;
@@ -32,6 +39,7 @@ export type Prompt = {
   fallback: number;
 };
 export type Snapshot = {
+  arcana?: Arcana;
   practice?: {
     cap: number;
     price: number;
@@ -74,7 +82,7 @@ export function firstCollapse(history: Result[]) {
 type Wasm = {
   memory: WebAssembly.Memory;
   buffer: () => number;
-  play: (op: number) => number;
+  play_v2: (op: number) => number;
 };
 export class Practice {
   history: Result[] = [];
@@ -83,7 +91,7 @@ export class Practice {
   constructor(private engine: Wasm) {}
   static async start() {
     const res = await WebAssembly.instantiate(
-      await (await fetch("/practice.wasm?v=duels")).arrayBuffer(),
+      await (await fetch("/practice.wasm?v=arcana2")).arrayBuffer(),
       {},
     );
     const game = new Practice(res.instance.exports as unknown as Wasm);
@@ -93,9 +101,10 @@ export class Practice {
   run(op: number, data: Uint8Array) {
     const ptr = this.engine.buffer();
     new Uint8Array(this.engine.memory.buffer, ptr, 32).set(data);
-    if (this.engine.play(op)) throw Error("This move is unavailable");
+    if (this.engine.play_v2(op)) throw Error("This move is unavailable");
     const bytes = this.bytes();
-    if (!bytes[161] && op >= 2) {
+    const extra = bytes[277] === 7;
+    if (!bytes[161] && !extra && op >= 2 && op <= 7) {
       this.history = [...this.history, outcome(bytes.subarray(115, 153))];
       this.clashes = [
         ...this.clashes,
@@ -107,13 +116,14 @@ export class Practice {
         },
       ];
     }
-    if (op !== 1 && !bytes[161]) this.deadline = Date.now() + 30000;
+    if (op <= 7 && !bytes[161])
+      this.deadline = Date.now() + (extra ? 10000 : 30000);
     return this.read();
   }
   private bytes() {
     // The first 161 bytes retain the original state, clue, outcome and final
     // colours. The extension holds the Practice prompt and public duel record.
-    return Buffer.from(this.engine.memory.buffer, this.engine.buffer(), 201);
+    return Buffer.from(this.engine.memory.buffer, this.engine.buffer(), 380);
   }
   read(): Snapshot {
     const bytes = this.bytes();
@@ -133,6 +143,7 @@ export class Practice {
     return {
       s,
       history: this.history,
+      arcana: viewV2(bytes.subarray(201, 326), bytes.subarray(326, 380)),
       practice: {
         cap: bytes[200],
         price: bytes[199],
@@ -159,10 +170,19 @@ export class Practice {
 export const base = new Connection(DEVNET, "confirmed");
 export const short = (key: PublicKey | string) =>
   String(key).slice(0, 4) + "…" + String(key).slice(-4);
-export async function create(wallet: Wallet) {
+export async function availableV2() {
+  return !!(await base.getAccountInfo(pda("config")))?.owner.equals(PROGRAM);
+}
+export async function create(wallet: Wallet, version = 2) {
   const nonce = crypto.getRandomValues(new BigUint64Array(1))[0];
-  const c = new Client(wallet, deriveVault(wallet.publicKey, nonce), base);
-  await c.l1("create_match", { nonce });
+  const program = version === 2 ? PROGRAM : LEGACY;
+  const c = new Client(
+    wallet,
+    deriveVault(wallet.publicKey, nonce, program),
+    base,
+    program,
+  );
+  await c.l1(version === 2 ? "create_v2" : "create_match", { nonce });
   return c;
 }
 export function secret(c: Client, create: boolean) {
@@ -180,22 +200,48 @@ export function secret(c: Client, create: boolean) {
     );
   return Buffer.from(hex, "hex");
 }
-export async function readLive(c: Client) {
-  const v = await c.lobby(),
+// While the arena is delegated the roster is immutable. Keep Solana out of
+// the timed prompt path and refresh its ownership after the game finishes.
+export async function readLive(
+  c: Client,
+  delegatedLobby?: Awaited<ReturnType<Client["lobby"]>>,
+) {
+  const v = delegatedLobby ?? (await c.lobby()),
     seat = v.players.findIndex((p: PublicKey) => p.equals(c.key)),
     onBase =
-      v.stage !== 4 ||
-      (await base.getAccountInfo(c.arena))?.owner.equals(PROGRAM);
-  const g = await c.game(onBase);
+      !delegatedLobby &&
+      (v.stage !== 4 ||
+        !!(await c.base.getAccountInfo(c.arena))?.owner.equals(c.program));
+  const pocket = async () =>
+    account(
+      await c.er(),
+      slotOf(c.vault, seat, c.program),
+      "Pocket",
+      c.program,
+    );
+  const [g, parallelPocket, drift] = await Promise.all([
+    c.game(onBase),
+    delegatedLobby && seat >= 0 ? pocket() : undefined,
+    !onBase && v.version === 2 ? c.rollupDrift() : 0,
+  ]);
   let snap: Snapshot | undefined;
   if (g.state.length) {
     const s = state(g.state),
       history: Result[] = [];
-    for (let i = 0; i < g.outcomes.length; i += 38)
+    const modern = g.version === 2,
+      clashes: Clash[] = [];
+    let receipt: Uint8Array | undefined;
+    for (let i = 0; i < g.outcomes.length; i += modern ? 62 : 38) {
       history.push(outcome(g.outcomes.subarray(i, i + 38)));
+      if (modern)
+        clashes.push(decodeClash(g.outcomes.subarray(i + 38, i + 62)));
+    }
     let scan: Radar | undefined;
     if (!onBase && seat >= 0) {
-      const p = await account(await c.er(), slotOf(c.vault, seat), "Pocket");
+      const p = parallelPocket ?? (await pocket());
+      if (modern && g.turn > 1 && p.turn !== g.turn)
+        throw Error("Refreshing private receipt");
+      if (p.turn === g.turn) receipt = p.action;
       if (p.radar.length) scan = radar(p.radar);
     }
     const board = g.disclosure.length
@@ -207,11 +253,22 @@ export async function readLive(c: Client) {
               : 0,
         )
       : undefined;
+    const arcana = modern ? viewV2(g.state, receipt) : undefined;
+    if (
+      arcana &&
+      arcana.spell < 8 &&
+      !(arcana.spell === 7 && arcana.result[0] === 0)
+    )
+      s.credits[seat] -= 2;
     snap = {
+      arcana,
+      practice: arcana
+        ? { hands: arcana.hands, cap: 5, price: 2, clashes }
+        : undefined,
       s,
       history,
       seat,
-      deadline: Number(g.deadline) * 1000,
+      deadline: Number(g.deadline) * 1000 - drift,
       locked: g.locked,
       scan,
       board,
@@ -259,7 +316,12 @@ export function nextStep(
       return ["Reveal board", () => c.play("finish_match")];
     else if (g.phase >= 4)
       return ["Return to Solana", () => c.play("commit_result")];
-    else if (g.locked === snap?.s.alive)
+    else if (snap?.arcana) {
+      const { step, required } = snap.arcana;
+      if (required === g.locked || Date.now() >= snap.deadline)
+        return ["Advance match", () => c.advanceV2(g.turn, step)];
+      return null;
+    } else if (g.locked === snap?.s.alive)
       return ["Resolve turn", () => c.play("resolve_turn", { turn: g.turn })];
     else if (snap && Date.now() >= snap.deadline)
       return [
@@ -279,9 +341,13 @@ export function nextStep(
   return null;
 }
 export async function discover() {
-  const records = await base.getProgramAccounts(PROGRAM, {
-    filters: [{ dataSize: 576 }, { memcmp: { offset: 49, bytes: "1" } }],
-  });
-  return records.map((r) => r.pubkey);
+  const records = await Promise.all(
+    [PROGRAM, LEGACY].map((id) =>
+      base.getProgramAccounts(id, {
+        filters: [{ dataSize: 576 }, { memcmp: { offset: 49, bytes: "1" } }],
+      }),
+    ),
+  );
+  return records.flat().map((r) => r.pubkey);
 }
 export const verifyLive = (c: Client) => verify(base, c.vault);

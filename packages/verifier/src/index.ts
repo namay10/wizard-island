@@ -1,7 +1,11 @@
 // Independent replay. Only byte decoding, addresses and SHA-256 are shared with the client.
+import { landingV2 } from "./v2.ts";
 import { PublicKey, Connection } from "@solana/web3.js";
 import {
   hash,
+  LEGACY,
+  PROGRAM,
+  viewV2,
   account,
   arenaOf,
   deriveVault,
@@ -65,11 +69,14 @@ export function generate(seed: Buffer) {
   };
 }
 export function replay(id: PublicKey, v: any, g: any) {
+  const modern = g.version === 2,
+    hands = indices.map(() => 31),
+    offers: number[][] = [];
   const data = Buffer.from(g.disclosure),
     publicOut = Buffer.from(g.outcomes);
   ensure(
-    g.version === 1 &&
-      v.version === 1 &&
+    (modern || g.version === 1) &&
+      g.version === v.version &&
       g.phase === 4 &&
       [6, 7].includes(v.stage) &&
       v.count === 6,
@@ -77,7 +84,11 @@ export function replay(id: PublicKey, v: any, g: any) {
   );
   ensure(
     g.vault.equals(id) &&
-      deriveVault(v.creator, BigInt(v.nonce.toString())).equals(id),
+      (deriveVault(v.creator, BigInt(v.nonce.toString())).equals(id) ||
+        (!modern &&
+          deriveVault(v.creator, BigInt(v.nonce.toString()), LEGACY).equals(
+            id,
+          ))),
     "Match binding",
   );
   ensure(
@@ -91,8 +102,8 @@ export function replay(id: PublicKey, v: any, g: any) {
   ensure(
     turns >= 1 &&
       turns <= 18 &&
-      data.length === 274 + 165 * turns &&
-      publicOut.length === 38 * turns,
+      data.length === (modern ? 232 + 220 * turns : 274 + 165 * turns) &&
+      publicOut.length === (modern ? 62 : 38) * turns,
     "Transcript length",
   );
   const secrets = indices.map((i) => data.subarray(i * 32, i * 32 + 32));
@@ -123,7 +134,7 @@ export function replay(id: PublicKey, v: any, g: any) {
     "Board commitment mismatch",
   );
   const scans = indices.map((i) =>
-    radar(data.subarray(232 + i * 7, 239 + i * 7)),
+    radar(modern ? Buffer.alloc(7) : data.subarray(232 + i * 7, 239 + i * 7)),
   );
   const s = {
     phase: 1,
@@ -147,8 +158,20 @@ export function replay(id: PublicKey, v: any, g: any) {
     const check = (ok: unknown, msg: string) =>
       ensure(ok, "Turn " + turn + " — " + msg);
     check(s.phase !== 3, "play after victory");
-    const at = 274 + 165 * (turn - 1),
-      auto = data[at + 126];
+    const at = modern ? 232 + 220 * (turn - 1) : 274 + 165 * (turn - 1),
+      auto = data[at + (modern ? 192 : 126)];
+    const publicAt = (turn - 1) * (modern ? 62 : 38);
+    const assigned = modern
+      ? landingV2(
+          data.subarray(at, at + 220),
+          publicOut.subarray(publicAt, publicAt + 62),
+          s,
+          board.colors,
+          seed,
+          hands,
+          offers,
+        )
+      : [];
     const live = indices.filter((i) => has(s.alive, i));
     check(!(auto & ~s.alive), "timeout on inactive seat");
     const actions = indices.map((i) => [
@@ -189,40 +212,44 @@ export function replay(id: PublicKey, v: any, g: any) {
         );
     }
     if (s.phase === 1) {
-      const legal = bits(s.intact),
-        free = new Set(legal);
-      for (const i of live) {
-        const a = actions[i],
-          ranked = a.slice(0, legal.length);
-        check(
-          a[20] <= s.credits[i] &&
-            same(
-              [...ranked].sort((a, b) => a - b),
-              legal,
-            ) &&
-            a.slice(legal.length, 20).every((t) => t === 255),
-          "bid or ranking",
-        );
-        if (has(auto, i))
-          check(!a[20] && same(ranked, legal), "automatic ranking");
-      }
-      for (const t of legal) {
-        const bids = live.filter((i) => actions[i][0] === t);
-        if (!bids.length) continue;
-        const win = bids.sort(
-          (i, j) => actions[j][20] - actions[i][20] || order(t)(j, i),
-        )[0];
-        if (bids.length > 1) s.credits[win] -= actions[win][20];
-        o.assigned[win] = t;
-        free.delete(t);
-      }
-      for (const i of live
-        .filter((i) => o.assigned[i] === 255)
-        .sort(order(255))) {
-        const t = actions[i].slice(0, 20).find((t) => free.has(t))!;
-        check(t !== undefined, "fallback");
-        o.assigned[i] = t;
-        free.delete(t);
+      if (modern) {
+        o.assigned = assigned;
+      } else {
+        const legal = bits(s.intact),
+          free = new Set(legal);
+        for (const i of live) {
+          const a = actions[i],
+            ranked = a.slice(0, legal.length);
+          check(
+            a[20] <= s.credits[i] &&
+              same(
+                [...ranked].sort((a, b) => a - b),
+                legal,
+              ) &&
+              a.slice(legal.length, 20).every((t) => t === 255),
+            "bid or ranking",
+          );
+          if (has(auto, i))
+            check(!a[20] && same(ranked, legal), "automatic ranking");
+        }
+        for (const t of legal) {
+          const bids = live.filter((i) => actions[i][0] === t);
+          if (!bids.length) continue;
+          const win = bids.sort(
+            (i, j) => actions[j][20] - actions[i][20] || order(t)(j, i),
+          )[0];
+          if (bids.length > 1) s.credits[win] -= actions[win][20];
+          o.assigned[win] = t;
+          free.delete(t);
+        }
+        for (const i of live
+          .filter((i) => o.assigned[i] === 255)
+          .sort(order(255))) {
+          const t = actions[i].slice(0, 20).find((t) => free.has(t))!;
+          check(t !== undefined, "fallback");
+          o.assigned[i] = t;
+          free.delete(t);
+        }
       }
       for (const i of live) {
         const t = o.assigned[i];
@@ -308,11 +335,31 @@ export function replay(id: PublicKey, v: any, g: any) {
       s.pot = 0;
       s.phase = 3;
     } else if (bits(s.intact & ~board.red).length <= alive.length) s.phase = 2;
+    if (modern)
+      for (const i of alive) s.credits[i] = Math.min(5, s.credits[i] + 1);
     s.turn++;
     check(
-      same(o, outcome(data.subarray(at + 127, at + 165))) &&
-        same(o, outcome(publicOut.subarray((turn - 1) * 38, turn * 38))),
+      (modern || same(o, outcome(data.subarray(at + 127, at + 165)))) &&
+        same(o, outcome(publicOut.subarray(publicAt, publicAt + 38))),
       "outcome mismatch",
+    );
+  }
+  if (modern) {
+    const end = viewV2(g.state);
+    ensure(
+      same(end.hands, hands) &&
+        end.step === 3 &&
+        end.required === s.alive &&
+        end.retreat === 0 &&
+        g.locked === 0 &&
+        Buffer.from(g.state)
+          .subarray(79, 82)
+          .every((x) => x === 255) &&
+        Buffer.from(g.state)
+          .subarray(88, 124)
+          .every((x) => x === 255) &&
+        end.ready === 0,
+      "Final inventory",
     );
   }
   ensure(
@@ -341,9 +388,11 @@ export function replay(id: PublicKey, v: any, g: any) {
   };
 }
 export async function verify(conn: Connection, id: PublicKey) {
+  const accountInfo = await conn.getAccountInfo(id);
+  const program = accountInfo?.owner.equals(LEGACY) ? LEGACY : PROGRAM;
   const [v, g] = await Promise.all([
-    account(conn, id, "Vault"),
-    account(conn, arenaOf(id), "Arena"),
+    account(conn, id, "Vault", program),
+    account(conn, arenaOf(id, program), "Arena", program),
   ]);
   return replay(id, v, g);
 }
