@@ -36,14 +36,6 @@ export function SpellEffects({
       }
       queue.current.push(cast);
     };
-    if (v.step === 7) {
-      enqueue(
-        "extra",
-        { id: 7, args: hidden, result: hidden, bloom: NONE },
-        true,
-      );
-      return;
-    }
     if (v.bloom < 20)
       enqueue("bloom", { id: 5, args: hidden, result: hidden, bloom: v.bloom });
     v.signals.forEach(([id, ...args], i) => {

@@ -193,6 +193,9 @@ main .guide .speech {
   left: 90%;
   max-width: 11.3em;
 }
+main.flat .guide .speech {
+  left: min(80%, calc(50vw - min(26vw, 38vh) - 12em));
+}
 main:has(.welcome.modal) .guide .speech {
   bottom: 49%;
   left: 90%;
@@ -375,8 +378,8 @@ main:has(.welcome.modal) .guide .speech {
   position: absolute;
   top: calc(100% + 1.25vh);
   right: 0;
-  width: min(18.35rem, 21vw);
-  height: min(26.25vh, 15.6rem);
+  width: min(20.8rem, 21.5vw);
+  height: min(35.5vh, 22rem);
   border-radius: 1.2rem;
   display: flex;
   flex-direction: column;
@@ -429,7 +432,7 @@ main:has(.welcome.modal) .guide .speech {
   height: 1.05rem;
 }
 .chatTop small {
-  font-size: 0.68rem;
+  font-size: 0.78rem;
   letter-spacing: 0.04em;
   color: #f5d3df;
 }
@@ -449,7 +452,7 @@ main:has(.welcome.modal) .guide .speech {
   margin: 0.35rem 0;
   color: #f4e4f7;
   line-height: 1.45;
-  font-size: 0.85rem;
+  font-size: 0.94rem;
   overflow-wrap: anywhere;
 }
 .chatLine b {
@@ -463,7 +466,7 @@ main:has(.welcome.modal) .guide .speech {
 }
 .chatIntro {
   display: block;
-  font-size: 0.84rem;
+  font-size: 0.94rem;
   line-height: 1.47;
   margin: 0.28rem 0.15rem;
   color: #f5dce6;
@@ -482,7 +485,7 @@ main:has(.welcome.modal) .guide .speech {
   font-size: 1rem;
 }
 .shortcuts .quick {
-  font-size: 0.79rem;
+  font-size: 0.86rem;
   color: #ffdc99;
   padding: 0 0.59rem;
   white-space: nowrap;
@@ -519,7 +522,7 @@ main:has(.welcome.modal) .guide .speech {
   outline: none;
   color: white;
   min-width: 0;
-  font-size: 0.87rem;
+  font-size: 0.95rem;
 }
 .chat input::placeholder {
   color: #c5afc4;
@@ -614,15 +617,15 @@ main:has(.welcome.modal) .guide .speech {
     min-height: 1.34rem;
   }
   .shortcuts button {
-    height: 1.62rem;
+    height: 1.9rem;
   }
   .chat form {
-    height: 1.94rem;
+    height: 2.2rem;
   }
 }
 @media (max-aspect-ratio: 3/2) {
   .chat {
-    width: 19vw;
+    width: 20.5vw;
   }
   .shortcuts button {
     min-width: 1.55rem;

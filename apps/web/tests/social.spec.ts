@@ -46,7 +46,7 @@ test("live portraits respond and return the correct spell without changing the t
     "challenged",
   );
   await expect(page.locator(".chosen")).toHaveCount(0);
-  await expect(page.locator(".creditReadout")).toContainText("3 / 5 credits");
+  await expect(page.locator(".creditReadout")).toContainText("2 / 5 credits");
   await expect(page.locator(".intro b")).toHaveText("30s");
   await expect(target).toBeEnabled();
   await button(page, "Ember").click();

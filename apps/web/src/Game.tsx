@@ -5,10 +5,6 @@ import { PhantomWalletAdapter } from "@solana/wallet-adapter-phantom";
 import { SolflareWalletAdapter } from "@solana/wallet-adapter-solflare";
 import {
   CircleHelp,
-  Orbit,
-  Grid2X2,
-  Clapperboard,
-  Compass,
   Settings2,
   Sparkles,
   MoonStar,
@@ -87,7 +83,13 @@ import { Company } from "./Chat.tsx";
 import { LivingPortrait, Victory, Identity } from "./Character.tsx";
 import "./social.css";
 import { useCamera } from "./Camera.ts";
-import { Interlude, useSequence, cause, type Act } from "./Sequence.tsx";
+import {
+  Interlude,
+  useSequence,
+  cause,
+  victorySeconds,
+  type Act,
+} from "./Sequence.tsx";
 import { useSound } from "./Sound.ts";
 import { Guide, Portrait, Settings } from "./Guide.tsx";
 const Island = React.lazy(() => import("./Island.tsx"));
@@ -114,6 +116,7 @@ const number = (x: number) =>
 const label = ["Grey", "Red", "Green"];
 const fresh = () => ({
   pick: [] as number[],
+  preview: NONE,
   spell: NONE,
   targets: [] as number[],
   bid: 0,
@@ -388,7 +391,7 @@ function Game() {
   }
   useEffect(() => {
     if (!celebrating) return;
-    const timer = setTimeout(() => celebrate(false), reduced ? 800 : 4500);
+    const timer = setTimeout(() => celebrate(false), victorySeconds * 1000);
     return () => clearTimeout(timer);
   }, [celebrating]);
   useEffect(() => {
@@ -613,7 +616,7 @@ function Game() {
     play("play");
     if (stage === "opening" || stage === "brief") return;
     if (done) {
-      celebrate(true);
+      celebrate(!reduced);
       sound("win");
     } else if (practice && engine.current) {
       engine.current.deadline = Date.now() + 30000;
@@ -809,18 +812,20 @@ function Game() {
   function region(t: number) {
     return Math.min(2, Math.floor(t / 5)) * 5 + Math.min(t % 5, 3);
   }
-  function selectSpell(id: number) {
-    if (id < 8) begin();
+  function selectSpell(id: number, arm = false) {
+    if (arm) begin();
     set({
       ...selection,
-      spell: id,
+      preview: id,
+      spell: arm ? id : NONE,
       targets: [],
-      radar: id === 0 || id === 5,
+      radar: arm && (id === 0 || id === 5),
       hover: -1,
     });
   }
   function castPower(kind: number, args: number[]) {
     if (!valid || !s || !magic) return;
+    begin();
     void task(kind === 8 ? "Declaring" : "Casting", async () => {
       if (practice) {
         const input =
@@ -930,17 +935,27 @@ function Game() {
     dest >= 0 &&
     !legal.some((m) => m.dest === dest && m.target !== NONE);
   const inRoom = !practice && !snap;
+  const canRevise =
+    overtime && alive && !locked && active(magic.required, seat);
   const hint = opens
     ? "Round opens in " + opens + "s"
     : declaring
       ? "Bless or curse your stone · Claims may be false"
       : spell < 8
         ? hints[spell]
-        : overtime && alive && !locked && active(magic!.required, seat)
-          ? "Choose a final pin · Other borrowers stay hidden"
-          : magic && magic.step > 2 && !done
-            ? "Waiting for " + steps[magic.step]
-            : undefined;
+        : canRevise
+          ? "Seal a new pin or keep " +
+            tileName(magic.ranking[0]) +
+            " when time runs out"
+          : magic?.spell === 7 && magic.step === 1 && alive && !locked
+            ? pick.length
+              ? "Lock " +
+                tileName(pick[0]) +
+                " to see other pins for 10 seconds"
+              : "Pick a pin and lock it to start Borrowed Time"
+            : magic && magic.step > 2 && !done
+              ? "Waiting for " + steps[magic.step]
+              : undefined;
   const text = done
     ? "The last wizard standing wins."
     : inRoom
@@ -1070,7 +1085,7 @@ function Game() {
             key={epoch}
             snap={snap}
             previous={former}
-            celebrating={celebrating}
+            celebrating={celebrating && !reduced}
             scanning={checking}
             pick={pick}
             dest={dest}
@@ -1141,23 +1156,27 @@ function Game() {
       </header>
       <div className="playarea" inert={!!contest && !replace}>
         <section className="intro">
-          <span>✦</span>
-          {!done && !inRoom && (
-            <>
-              Round {display?.s.turn ?? 1}
-              <i />{" "}
-            </>
-          )}
-          {display?.s.phase === 2
-            ? "Collapse"
-            : magic && magic.step > 3
-              ? steps[magic.step]
-              : done
-                ? "Victory"
-                : inRoom
-                  ? "Match lobby"
-                  : "Landing"}
-          {!done && !inRoom && (
+          <span aria-hidden="true">✦</span>
+          <div className="roundLabel">
+            {!done && !inRoom && (
+              <>
+                Round {display?.s.turn ?? 1}
+                <i />
+              </>
+            )}
+            {done
+              ? "Victory"
+              : inRoom
+                ? "Match lobby"
+                : display?.s.phase === 2
+                  ? "Collapse"
+                  : magic && magic.step > 3
+                    ? steps[magic.step]
+                    : "Landing"}
+          </div>
+          {done || inRoom ? (
+            <span aria-hidden="true">✦</span>
+          ) : (
             <b
               className={
                 clockOn && !transition && remaining <= 5 ? "urgent" : ""
@@ -1178,6 +1197,7 @@ function Game() {
             <SpellPool
               key={s?.turn}
               v={magic}
+              preview={selection.preview}
               chosen={spell}
               targets={targets}
               valid={valid}
@@ -1221,30 +1241,14 @@ function Game() {
                       ? 3
                       : 0
               }
-              message={hint && !transition ? hint : guidance}
+              message={
+                canRevise && !transition
+                  ? "Choose a free tile or challenge a rival."
+                  : hint && !transition
+                    ? hint
+                    : guidance
+              }
             />
-            {canMove && (
-              <div className="camera" role="group" aria-label="Board camera">
-                {[Orbit, Grid2X2, Clapperboard, Compass].map((Icon, j) => {
-                  const label = [
-                    "Adventure",
-                    "Tactical",
-                    "Cinematic",
-                    "Reset camera",
-                  ][j];
-                  return (
-                    <button
-                      key={label}
-                      aria-label={label}
-                      title={label + " (" + (j === 3 ? "R" : j + 1) + ")"}
-                      onClick={() => camera(j + 1)}
-                    >
-                      <Icon />
-                    </button>
-                  );
-                })}
-              </div>
-            )}
             {checking && snap.scan && (
               <div role="status" className="scanResult">
                 <ScanLine /> {tileName(snap.scan.origin)}–
@@ -1441,6 +1445,7 @@ function Game() {
                             available ? "legal" : "",
                             fresh ? "burst" : "",
                             color >= 0 ? "color" + color : "",
+                            finished && occupants.length ? "winnerTile" : "",
                             order > 0 ? "fallback" : "",
                           ].join(" ")}
                           disabled={
@@ -1505,14 +1510,13 @@ function Game() {
                               <Wizard i={avatar(seat)} />
                             </div>
                           )}
-                          {(collapse || done || revealing) &&
-                            !!occupants.length && (
-                              <div className="occupants">
-                                {occupants.map((i) => (
-                                  <Wizard key={i} i={avatar(i)} />
-                                ))}
-                              </div>
-                            )}
+                          {(collapse || revealing) && !!occupants.length && (
+                            <div className="occupants">
+                              {occupants.map((i) => (
+                                <Wizard key={i} i={avatar(i)} />
+                              ))}
+                            </div>
+                          )}
                         </button>
                       );
                     })}
@@ -1617,8 +1621,10 @@ function Game() {
                 <h2>Match rules</h2>
                 <p>5 reds · 4 greens · 11 greys</p>
                 <p>
-                  One Radar scan, three credits and 30 seconds per turn. The
-                  final distance tie uses the demo rule.
+                  {live?.v.version === 1
+                    ? "One Radar scan, three credits and 30 seconds per turn."
+                    : "Three spells per Landing. Cast one for 2 credits or save them. Duels are free."}{" "}
+                  The final distance tie uses the demo rule.
                 </p>
                 <button className="secondary" onClick={() => setModal("rules")}>
                   How to play
@@ -1643,7 +1649,12 @@ function Game() {
                 </div>
                 <div className="timebar">
                   <i
-                    style={{ width: (clockOn ? remaining : 30) / 0.3 + "%" }}
+                    style={{
+                      width:
+                        ((clockOn ? remaining : 30) * 100) /
+                          (overtime ? 10 : 30) +
+                        "%",
+                    }}
                   />
                 </div>
                 {magic ? (
@@ -1798,7 +1809,11 @@ function Game() {
                   onClick={lock}
                 >
                   <LockKeyhole />
-                  {overtime && !locked ? "Seal final pin" : callToAction}
+                  {canRevise
+                    ? "Seal final pin"
+                    : overtime && alive
+                      ? "Move locked"
+                      : callToAction}
                 </button>
                 <button
                   className="tertiary"
@@ -1883,6 +1898,14 @@ function Game() {
                   Effects: audio ? "On" : "Off",
                   Music: music ? "On" : "Off",
                 }}
+                camera={
+                  snap && !flat && rendered && !transition && !contest
+                    ? (preset) => {
+                        camera(preset);
+                        setModal("");
+                      }
+                    : undefined
+                }
                 update={update}
               />
             )}
@@ -1965,7 +1988,7 @@ function Game() {
                   Outlast five wizards on one hidden island. Pick a tile, then
                   rank optional fallbacks. Unranked tiles fill in row order.
                 </p>
-                {magic ? (
+                {magic || (inRoom && live?.v.version === 2) ? (
                   <>
                     <p>
                       <b>Contested tile</b> · Retreat (Q) or duel (E) within 3
@@ -1981,11 +2004,20 @@ function Game() {
                       land on free backups.
                     </p>
                     <p>
-                      <b>Credits</b> · Start with 3. Gain 1 per survived round,
-                      up to {economy?.cap}. Each Landing offers three shared
-                      spells. Cast one before locking for {economy?.price}{" "}
-                      credits. Turquoise clues are verified, gold marks treasure
-                      and violet claims can be bluffs.
+                      <b>Credits</b> · {practice && "Start with 2. "}Gain 1 per
+                      survived round, up to {economy?.cap ?? 5}. Each Landing
+                      offers three shared spells. Click a spell to read it, then
+                      select Use power. A successful cast costs{" "}
+                      {economy?.price ?? 2} credits. Turquoise clues are
+                      verified, gold marks treasure and violet claims can be
+                      bluffs.
+                    </p>
+                    <p>
+                      <b>Borrowed Time</b> · Lock a provisional pin. If the
+                      timer expires first, the first legal tile becomes your
+                      pin. Once everyone locks, you get 10 seconds to see
+                      non-borrowers’ pins and seal a change. If everyone
+                      borrows, you all get your credits back instead.
                     </p>
                   </>
                 ) : (

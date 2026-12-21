@@ -32,6 +32,24 @@ async function start(page: Page) {
 }
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
+async function preset(page: Page, name: string) {
+  await expect(page.locator(".camera")).toHaveCount(0);
+  await button(page, "Settings").click();
+  await page
+    .getByRole("group", { name: "Board camera" })
+    .getByRole("button", { name, exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+}
+async function centered(page: Page) {
+  for (const selector of [".intro", ".roundLabel"]) {
+    const offset = await page.locator(selector).evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return Math.abs(r.left + r.width / 2 - innerWidth / 2);
+    });
+    expect(offset).toBeLessThan(1);
+  }
+}
 test("camera controls, keyboard input and private Radar across a flight", async ({
   page,
 }) => {
@@ -58,7 +76,7 @@ test("camera controls, keyboard input and private Radar across a flight", async 
   await page.mouse.move(775, 470, { steps: 5 });
   await page.mouse.up({ button: "right" });
   await expect.poll(async () => (await values())[7]).toBeGreaterThan(0.03);
-  await button(page, "Reset camera").click();
+  await preset(page, "Reset camera");
   await expect(grid).toHaveAttribute("data-pose", before!);
   await tile.nth(12).click();
   await expect(tile.nth(12)).toHaveAttribute("aria-pressed", "true");
@@ -74,13 +92,14 @@ test("camera controls, keyboard input and private Radar across a flight", async 
   await page.keyboard.press("Enter");
   await expect(tile.nth(6).locator(".marker")).toHaveText("2");
   await expect(button(page, "Raise bid")).toHaveCount(0);
-  await expect(page.locator(".creditReadout")).toContainText("3 / 5 credits");
+  await expect(page.locator(".creditReadout")).toContainText("2 / 5 credits");
   await expect(page.locator(".pool .seals button")).toHaveCount(3);
   await button(page, "Radar").click();
+  await button(page, "Use power").click();
   await tile.nth(19).click();
   await expect(page.locator(".reading")).toContainText("D3–E4");
   await expect(button(page, "Radar")).toHaveAttribute("aria-disabled", "true");
-  await expect(page.locator(".creditReadout")).toContainText("1 / 5 credits");
+  await expect(page.locator(".creditReadout")).toContainText("0 / 5 credits");
   await button(page, "Lock in").click();
   await expect(page.locator(".recap")).toContainText("Round 1 complete");
   await expect(page.locator(".recap button")).toHaveCount(0);
@@ -117,7 +136,7 @@ test("controls and all 20 tile centres are reachable across desktop sizes", asyn
       ["Tactical", 0, Math.PI / 2 - 0.001],
       ["Cinematic", -0.46, 0.51],
     ] as const) {
-      await button(page, name).click();
+      await preset(page, name);
       await page.waitForFunction(
         ({ width, a, b }) => {
           const p = document
@@ -175,6 +194,9 @@ test("controls and all 20 tile centres are reachable across desktop sizes", asyn
         .map((el) => el.className),
     );
     expect(clipped).toEqual([]);
+    await centered(page);
+    const chat = await page.locator(".chat").boundingBox();
+    expect(chat!.height).toBeGreaterThan(height * 0.29);
     const pool = await page.locator(".pool").boundingBox();
     const legend = await page.locator(".legend").boundingBox();
     expect(pool!.y + pool!.height).toBeLessThan(legend!.y);
@@ -188,7 +210,7 @@ test("floating seals track their slab and reduced motion stops the bob", async (
   const tile = page.locator(".tile").nth(14);
   await tile.click();
   await page.mouse.move(900, 620);
-  await button(page, "Cinematic").click();
+  await preset(page, "Cinematic");
   await page.waitForTimeout(650);
   const sample = async () =>
     tile.evaluate(async (el) => {
@@ -334,6 +356,7 @@ test("five-turn Practice record reaches collapse, allows hovering over holes and
   await start(page);
   const tile = page.locator(".tile");
   await button(page, "Sacrificial Stone").click();
+  await button(page, "Use power").click();
   for (const t of [6, 7, 8]) await tile.nth(t).click();
   for (const i of [12, 6, 14]) await tile.nth(i).click();
   await button(page, "Lock in").click();
@@ -344,6 +367,9 @@ test("five-turn Practice record reaches collapse, allows hovering over holes and
   await expect(page.locator(".intro")).toContainText("Round 2");
   await expect(page.locator("main")).toHaveAttribute("data-act", "play");
   await expect(page.locator(".spent")).toHaveCount(6);
+  await expect(page.locator(".creditReadout")).toContainText("1 / 5 credits");
+  await expect(page.locator(".pool")).toContainText("Need 2 credits");
+  await expect(page.locator('.seals [aria-disabled="true"]')).toHaveCount(3);
   const ghost = page.locator(".member[data-seat='2']");
   await expect(ghost).toContainText("Spectating");
   await expect(ghost.locator(".living")).toHaveAttribute("data-state", "ghost");
@@ -381,9 +407,21 @@ test("five-turn Practice record reaches collapse, allows hovering over holes and
   await expect(page.locator(".recap .loss").first()).toContainText("red wave");
   await expect(page.locator(".results h2")).toHaveText("Elio wins");
   await expect(page.locator(".victoryPose")).toBeVisible();
+  await expect(page.locator(".roundLabel")).toHaveText("Victory");
+  await expect(page.locator(".winnerTile")).toHaveCount(1);
+  await expect(page.locator(".tile .marker:visible")).toHaveCount(20);
+  await expect(page.locator(".occupants")).toHaveCount(0);
+  await expect(page.locator(".castCaption")).toHaveCount(0);
+  await centered(page);
+  if (process.env.WI_STILLS)
+    await page.screenshot({
+      path: process.env.WI_STILLS + "/victory.jpg",
+      quality: 90,
+    });
   await expect(page.locator(".member .spirit")).toHaveCount(5);
   await expect(page.locator(".tile.color1")).toHaveCount(5);
   await button(page, "Rematch").click();
+  await expect(page.locator(".creditReadout")).toContainText("2 / 5 credits");
   await expect(page.locator(".spent")).toHaveCount(0);
   await expect(page.locator(".intro")).toContainText("Round 1");
 });
@@ -395,6 +433,7 @@ test("Excalibur tie, rune reveal and independent credit balance", async ({
   await start(page);
   const tile = page.locator(".tile");
   await button(page, "Stone Whisperer").click();
+  await button(page, "Use power").click();
   await tile.nth(6).click();
   await tile.nth(7).click();
   await button(page, "Lock in").click();
@@ -408,7 +447,7 @@ test("Excalibur tie, rune reveal and independent credit balance", async ({
   await expect(page.locator(".duelPanel")).toContainText("You win C2");
   await expect(page.locator(".recap")).toBeVisible();
   await expect(page.locator(".intro")).toContainText("Round 2");
-  await expect(page.locator(".creditReadout")).toContainText("2 / 5 credits");
+  await expect(page.locator(".creditReadout")).toContainText("1 / 5 credits");
   await expect(page.locator(".member.me .memberInfo")).not.toHaveAttribute(
     "title",
     /Excalibur/,

@@ -8,6 +8,7 @@ import {
 import { tileName, type Snapshot, type Result } from "./model.ts";
 import { Portrait } from "./Guide.tsx";
 
+export const victorySeconds = 4.5;
 export type Act = "play" | "opening" | "reveal" | "recap" | "flight" | "brief";
 export type Shot = {
   act: Act;

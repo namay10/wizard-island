@@ -43,8 +43,9 @@ function finalize(m: MatchVM) {
     g = m.game(),
     r = replay(m.vault, v, g);
   assert.equal(g.outcomes.length, r.turns * 62);
-  assert.equal(g.disclosure.length, 232 + r.turns * 220);
-  for (const k of [232 + 126, 232 + 193, 232 + 208]) {
+  assert.equal(g.disclosure.length, 233 + r.turns * 220);
+  assert.equal(g.disclosure[232], 2);
+  for (const k of [232, 233 + 126, 233 + 193, 233 + 208]) {
     const disclosure = Buffer.from(g.disclosure);
     disclosure[k] ^= 1;
     assert.throws(() => replay(m.vault, v, { ...g, disclosure }));
@@ -62,6 +63,7 @@ test("v2 six-wallet gameplay, selective disclosure, timers, replay and claims", 
   for (let seed = 1; seed <= 9; seed++) {
     const m = new MatchVM(2);
     await m.prepare(seed);
+    assert.deepEqual(state(m.game().state).credits, Array(6).fill(2));
     const rank0 = rank(0xfffff, [0]);
     move(m, 0, 9, rank0, true);
     m.advance(4);
@@ -146,7 +148,7 @@ test("unanimous Borrowed Time refunds every cast, reveals no pins and skips the 
       s = state(g.state);
     assert.equal(s.turn, 2);
     for (const i of seats) {
-      assert.equal(s.credits[i], active(s.alive, i) ? 4 : 3);
+      assert.equal(s.credits[i], active(s.alive, i) ? 3 : 2);
       assert.ok(read(m, i).pins.every((t) => t === NONE));
     }
     while (m.game().phase < 3) {
@@ -234,7 +236,7 @@ test("a reconnected nonzero seat restores secret choices, a spectator receives o
   const r = await readLive(mock(m.players[seat]));
   assert.equal(r.seat, seat);
   assert.deepEqual(r.snap!.arcana, read(m, seat));
-  assert.equal(r.snap!.s.credits[seat], 1);
+  assert.equal(r.snap!.s.credits[seat], 0);
   assert.ok(
     Math.abs(Number(r.g.deadline) * 1000 - r.snap!.deadline - 12000) < 600,
   );
@@ -242,7 +244,7 @@ test("a reconnected nonzero seat restores secret choices, a spectator receives o
   assert.equal(s.seat, -1);
   assert.equal(s.snap!.arcana?.spell, NONE);
   assert.ok(s.snap!.arcana?.ranking.every((t) => t === NONE));
-  assert.equal(s.snap!.s.credits[seat], 3);
+  assert.equal(s.snap!.s.credits[seat], 2);
   const other = mock(m.players[seat]);
   assert.deepEqual((await other.resume()).arcana, r.snap!.arcana);
   assert.deepEqual((await readLive(other, r.v)).snap!.arcana, r.snap!.arcana);

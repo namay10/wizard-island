@@ -91,7 +91,7 @@ export class Practice {
   constructor(private engine: Wasm) {}
   static async start() {
     const res = await WebAssembly.instantiate(
-      await (await fetch("/practice.wasm?v=arcana2")).arrayBuffer(),
+      await (await fetch("/practice.wasm?v=arcana4")).arrayBuffer(),
       {},
     );
     const game = new Practice(res.instance.exports as unknown as Wasm);

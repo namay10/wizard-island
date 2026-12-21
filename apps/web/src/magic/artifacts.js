@@ -119,74 +119,179 @@ export function grimoire(p) {
     );
   };
 }
-export function owl(p) {
-  const rock = metal(0x675766, { roughness: 0.8 }),
-    pale = metal(0xc79371, { roughness: 0.64 });
-  const head = group(p, V(0, 0.16));
-  ball(p, rock, 0.3, V(0, -0.18, 0)).scale.set(0.82, 1.18, 0.8);
-  ball(head, rock, 0.345, V()).scale.set(1.09, 0.93, 0.9);
-  const wings = [];
-  for (const h of [-1, 1]) {
-    const brow = mesh(
-      head,
-      new T.ConeGeometry(0.131, 0.32, 6),
-      rock,
-      V(0.24 * h, 0.24),
+// Build all the overlapping vanes in one mesh per moving part. The centre
+// ridge, the swept tips and the bars are shaded in the island's own light.
+function plumage(parent, build) {
+  const positions = [],
+    colors = [],
+    indices = [];
+  const tip = new T.Color(0xffda96);
+  build((start, end, bend, width, base, accent, barred = false) => {
+    const line = new T.QuadraticBezierCurve3(
+      start,
+      start.clone().lerp(end, 0.5).add(bend),
+      end,
     );
-    brow.rotation.z = -h * 0.56;
-    const eye = group(head, V(h * 0.138, 0.036, 0.24));
-    ball(eye, pale, 0.16, V()).scale.set(1, 1.06, 0.65);
-    ball(eye, dark, 0.12, V(0, 0, 0.066));
-    ball(eye, ink(0xffb74e), 0.081, V(0, 0.004, 0.165));
-    ball(eye, dark, 0.043, V(0, 0.008, 0.214));
-    ball(eye, ink(white), 0.019, V(-0.012, 0.027, 0.25));
-    tube(
-      head,
-      brass,
-      [V(0, 0.07, 0.347), V(0.15 * h, 0.18, 0.343), V(0.333 * h, 0.205, 0.158)],
-      0.022,
-    );
-    for (let k = 0; k < 3; k++)
-      ball(p, brass, 0.039, V(h * (0.06 + k * 0.05), -0.48, 0.119)).scale.y =
-        1.6;
-    const wing = group(p, V(h * 0.195, 0.014, -0.035));
-    wings.push([wing, h]);
-    for (let i = 0; i < 8; i++) {
-      const a = 0.49 - i * 0.164,
-        len = 0.46 - i * 0.019;
-      const leaf = ball(
-        wing,
-        i < 6 ? rock : pale,
-        len,
-        V(h * len * cos(a), len * sin(a) - 0.09, -0.014 * i),
-      );
-      leaf.scale.set(1, 0.19, 0.113);
-      leaf.rotation.z = h * a;
-      const edge = ball(
-        wing,
-        brass,
-        len * 0.78,
-        V(h * len * cos(a), len * sin(a) - 0.066, -0.014 * i + 0.054),
-      );
-      edge.scale.set(1, 0.027, 0.02);
-      edge.rotation.z = h * a;
+    const root = new T.Color(base),
+      edge = new T.Color(accent);
+    for (let row = 0; row <= 16; row++) {
+      const u = row / 16,
+        mid = line.getPoint(u),
+        tangent = line.getTangent(u);
+      const span = width * Math.pow(sin(pi * u), 0.59) * (1.22 - 0.45 * u);
+      for (let j = -3; j <= 3; j++) {
+        const side = j / 3,
+          d = span * side,
+          i = positions.length / 3;
+        positions.push(
+          mid.x - tangent.y * d,
+          mid.y + tangent.x * d,
+          mid.z + span * (1 - Math.abs(side)) * 0.37,
+        );
+        const tint = root.clone().lerp(edge, 0.13 + 0.75 * u ** 2);
+        if (barred && (row === 10 || row === 14))
+          tint.lerp(tip, row === 14 ? 0.79 : 0.28);
+        if (j === 0) tint.lerp(tip, 0.25);
+        tint.multiplyScalar(1 - 0.58 * side ** 2);
+        colors.push(tint.r, tint.g, tint.b);
+        if (row < 16 && j < 3)
+          indices.push(i, i + 7, i + 1, i + 1, i + 7, i + 8);
+      }
     }
-  }
-  gem(head, 0xffb741, 0.065, V(0, -0.054, 0.357));
-  gem(p, 0xffc453, 0.07, V(0, -0.22, 0.245));
-  tube(
-    p,
-    brass,
-    [V(-0.201, -0.122, 0.124), V(0, -0.244, 0.223), V(0.201, -0.122, 0.124)],
-    0.018,
+  });
+  const geo = new T.BufferGeometry();
+  geo.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  mesh(
+    parent,
+    geo,
+    metal(0xffffff, {
+      vertexColors: true,
+      side: T.DoubleSide,
+      roughness: 0.78,
+      metalness: 0.03,
+    }),
   );
-  return (t) => {
-    for (const [wing, h] of wings) {
-      wing.rotation.z = h * (0.03 + 0.51 * sin(t * 13));
-      wing.rotation.y = h * 0.31 * cos(t * 13);
+}
+
+export function owl(p) {
+  const mantle = metal(0x513855, { roughness: 0.85 }),
+    down = metal(0xe9bd8a, { roughness: 0.85 }),
+    iris = metal(0xffaa30, { emissive: 0xff8f18, emissiveIntensity: 0.54 }),
+    pupil = metal(0x170e23, { roughness: 0.12 });
+  const head = group(p, V(0, 0.15)),
+    wings = [],
+    eyes = [];
+  ball(p, mantle, 0.3, V(0, -0.18)).scale.set(0.9, 1.15, 0.86);
+  ball(head, mantle, 0.33, V()).scale.set(1.06, 0.94, 0.89);
+  plumage(p, (feather) => {
+    for (let i = -2; i <= 2; i++) {
+      feather(
+        V(0, -0.27, -0.1),
+        V(i * 0.094, -0.68 + i * i * 0.031, -0.13),
+        V(0, 0, 0.04),
+        0.077,
+        0x2d243e,
+        0x94566e,
+        true,
+      );
     }
-    head.rotation.y = 0.41 * sin(5 * t);
-    head.rotation.z = 0.12 * sin(t * 6.5);
+    for (let row = 0; row < 4; row++) {
+      for (let j = row - 4; j <= 4 - row; j++) {
+        const x = j * 0.056,
+          y = -0.07 - row * 0.077 + Math.abs(x) * 0.29;
+        const z = 0.27 - 2.2 * x * x - 0.03 * row;
+        feather(
+          V(x * 0.76, y, z),
+          V(x * 1.08, y - 0.18, z - 0.038),
+          V(0, 0, 0.092),
+          0.054,
+          row === 0 ? 0xe3ab71 : 0x925774,
+          0xffdfa1,
+          false,
+        );
+      }
+    }
+  });
+  for (const h of [-1, 1]) {
+    const disk = group(head, V(h * 0.139, 0.012, 0.217));
+    disk.rotation.y = h * 0.23;
+    ball(disk, down, 0.166, V()).scale.set(1, 1.15, 0.59);
+    const eye = group(disk, V(0, 0.013, 0.076));
+    eyes.push(eye);
+    ball(eye, dark, 0.119, V()).scale.z = 0.47;
+    ball(eye, iris, 0.092, V(0, 0, 0.035)).scale.z = 0.47;
+    ball(eye, pupil, 0.06, V(-h * 0.011, 0, 0.063)).scale.z = 0.53;
+    ball(eye, ink(white), 0.018, V(-0.025, 0.026, 0.093));
+    for (let k = 0; k < 3; k++)
+      ball(p, brass, 0.027, V(h * (0.065 + k * 0.041), -0.464, 0.115)).scale.y =
+        1.62;
+    const wing = group(p, V(h * 0.193, -0.044, -0.072));
+    wings.push([wing, h]);
+    plumage(wing, (feather) => {
+      for (let i = 0; i < 10; i++) {
+        const a = i / 9;
+        feather(
+          V(h * 0.11, 0.09, -a * 0.05),
+          V(h * (1.02 - 0.87 * a ** 1.48), 0.34 - 0.88 * a, -0.12 * a),
+          V(h * 0.085, 0.1 + 0.23 * (1 - a), 0.1),
+          0.108,
+          0x342436,
+          0x895677,
+          true,
+        );
+      }
+      for (let i = 0; i < 8; i++) {
+        const a = i / 7;
+        feather(
+          V(0, 0, 0.024),
+          V(h * (0.69 - 0.62 * a ** 1.65), 0.36 - 0.71 * a, 0.054 - a * 0.04),
+          V(h * 0.14, 0.28, 0.11),
+          0.095,
+          0x513550,
+          0xe5ae80,
+          true,
+        );
+      }
+    });
+  }
+  plumage(head, (feather) => {
+    for (const h of [-1, 1]) {
+      for (let j = 0; j < 5; j++) {
+        const a = j / 4;
+        feather(
+          V(0, 0.065, 0.35 - a * 0.035),
+          V(h * (0.37 - 0.065 * a), 0.185 + a * 0.17, 0.124 - a * 0.17),
+          V(h * 0.065, 0.115, 0.105),
+          0.042,
+          0xd1986b,
+          0x693951,
+        );
+      }
+    }
+  });
+  const beak = mesh(
+    head,
+    new T.ConeGeometry(0.057, 0.138, 6),
+    brass,
+    V(0, -0.084, 0.342),
+  );
+  beak.rotation.x = pi - 0.24;
+  gem(head, 0xffcf66, 0.041, V(0, 0.164, 0.273));
+  return (t) => {
+    const beat = t * 11.5;
+    for (const [wing, h] of wings) {
+      wing.rotation.z = h * (0.025 + 0.42 * sin(beat));
+      wing.rotation.y = h * 0.26 * cos(beat);
+      wing.rotation.x = 0.18 * sin(beat - 0.7);
+    }
+    for (const eye of eyes)
+      eye.scale.y = 1 - 0.94 * Math.exp(-((t - 1.23) ** 2) / 0.0016);
+    head.rotation.y = 0.24 * sin(t * 5);
+    head.rotation.z = 0.11 * sin(t * 6.5);
+    head.rotation.x = 0.15 * s(t, 1.47, 1.75);
   };
 }
 export function flower(p) {

@@ -124,6 +124,8 @@ export function Company({
     if (initial) return;
     if (!latest.current.open || !latest.current.show)
       count((n) => n + texts.filter((e) => e.from !== seat).length);
+    // Keep the transcript, but never replay a cast or bubble from a recap.
+    if (!latest.current.show) return;
     const recent = usable.filter((e) => now - e.at < 4000);
     const last = recent.filter((e) => e.kind !== "cast").at(-1);
     if (last) speak(last);
@@ -166,10 +168,12 @@ export function Company({
     [],
   );
   useEffect(() => {
-    if (!show) setMenu("");
-    if (!enabled) {
+    if (!show) {
+      setMenu("");
       speak(undefined);
       queue([]);
+    }
+    if (!enabled) {
       connect("");
       count(0);
     }
@@ -400,7 +404,7 @@ export function Company({
                   ? "Spectating"
                   : Array.from({ length: snap?.practice?.cap ?? 3 }, (_, p) => (
                       <i
-                        className={p < (s?.credits[i] ?? 3) ? "on" : ""}
+                        className={p < (s?.credits[i] ?? 0) ? "on" : ""}
                         key={p}
                       />
                     ))}

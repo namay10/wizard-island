@@ -41,7 +41,9 @@ for (const key of process.argv.slice(2)) {
         o = outcome(g.outcomes.subarray(start, start + 38)),
         auto =
           g.disclosure[
-            g.version === 2 ? 232 + 220 * i + 192 : 274 + i * 165 + 126
+            g.version === 2
+              ? g.disclosure.length - 220 * (result.turns - i) + 192
+              : 274 + i * 165 + 126
           ];
       console.log(
         i + 1,

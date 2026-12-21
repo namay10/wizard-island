@@ -117,7 +117,9 @@ fn process(g: &mut Practice, m: &mut Match, op: u8) -> Result<()> {
                 };
                 m.respond(i, value)?
             }
-            if m.required & 1 != 0 && op != 3 {
+            // Expiring the landing timer supplies a provisional pin only.
+            // Borrowed Time starts its own deadline even for an automatic pin.
+            if m.required & 1 != 0 && (op != 3 || m.step == v2::EXTRA) {
                 break;
             }
         }
@@ -186,4 +188,27 @@ pub extern "C" fn play_v2(op: u8) -> u8 {
             0
         })
     })
+}
+
+#[test]
+fn landing_timeout_preserves_the_borrowed_time_decision() {
+    let mut g = Practice::new();
+    let mut m = Match::new(&g.board);
+    process(&mut g, &mut m, 0).unwrap();
+    g.bytes[..4].copy_from_slice(&[v2::TIME, NONE, NONE, NONE]);
+    process(&mut g, &mut m, 8).unwrap();
+    process(&mut g, &mut m, 3).unwrap();
+    assert_eq!(m.state.turn, 1);
+    assert_eq!(m.step, v2::EXTRA);
+    assert_eq!(m.required & !m.ready, 1);
+    assert_eq!(m.cost(0), v2::COST);
+    let initial = m.log.ranks[0].tiles[0];
+    for pin in [NONE, 12] {
+        let mut game = g.clone();
+        let mut state = m.clone();
+        game.bytes[0] = pin;
+        process(&mut game, &mut state, v2::EXTRA).unwrap();
+        assert_eq!(state.state.turn, 2);
+        assert_eq!(game.bytes[175], if pin == NONE { initial } else { pin });
+    }
 }

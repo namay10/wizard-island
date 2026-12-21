@@ -1,6 +1,6 @@
 # Wizard Island
 
-A six-player strategy game on a persistent 5 × 4 island. The Solana program and browser Practice share the Rust board resolver. Practice and [Devnet v2](docs/devnet.md) share a spell draw, timed sword duels and credit rules. A separate TypeScript verifier replays the settled account data.
+A six-player strategy game on a persistent 5 × 4 island. The Solana program and browser Practice share the Rust board resolver. Practice and [Devnet v2](docs/devnet.md) share a spell draw and timed sword duels. New local matches start with 2 credits. The existing Devnet deployment starts with 3. A separate TypeScript verifier replays the settled account data.
 
 **Devnet only.** The last-distance tie rule is a recorded demo policy. No production network or mainnet ruleset is supported. Use test wallets and devnet SOL only.
 
@@ -17,9 +17,9 @@ Open the printed local address. Practice deals a fresh island against five bots.
 
 ### Desktop controls
 
-The invitation opens Practice or Devnet. Pick a wizard portrait and choose **Start practice**. Each Landing round offers three spells to every player. Select a spell to read its instructions. You can also lock your pin without buying one.
+The invitation opens Practice or Devnet. Pick a wizard portrait and choose **Start practice**. Each Landing round offers three spells to every player. Click a spell to read its instructions, then choose **Use power**. Reading a spell is free and leaves the Practice clock alone. You can also lock your pin without buying one.
 
-- **Credits** start at 3 each match. Surviving a round earns 1, up to 5. One successful cast per Landing costs 2 credits. The draw rotates between rounds. Radar, Sacrificial Stone and Borrowed Time appear in at most one shared offer per match. Collapse still charges 1 credit for Hold before survival income.
+- **Credits** start at 2 in Practice and in the updated local v2 program. Surviving a round earns 1, up to 5. Spend both on your first cast and you must survive another round before casting again. One successful cast per Landing costs 2 credits. The draw rotates between rounds. Radar, Sacrificial Stone and Borrowed Time appear in at most one shared offer per match. Collapse still charges 1 credit for Hold before survival income.
 - **Contested tiles** give you 3 seconds to retreat (Q, also the default) or duel (E). A sole defender keeps the tile. Retreating wizards have 5 seconds to click another available tile. The default is their first available backup. If they clash again they must duel.
 - **Sword duels** cost zero credits. Each wizard chooses one of five swords in 5 seconds, with keys 1–5 or a click. The weakest available sword plays on timeout. Played swords are spent for the rest of the match. An empty hand gets a reusable wooden sword of power 1. Highest power wins. Only tied leaders automatically draw distinct runes. The highest rune wins. Losers land on remaining ranked backups.
 - Click a **name** in the roster to inspect swords and credits. **Turn history** records retreats, swords, rune draws, final positions for displaced players and eliminations.
@@ -28,7 +28,7 @@ The invitation opens Practice or Devnet. Pick a wizard portrait and choose **Sta
 - **Devnet v1** uses its original sealed bids and credit rules. Its settlement and replay formats are unchanged.
 
 - Drag to orbit, scroll to zoom, and right-drag or Shift-drag to pan. The camera returns to your chosen view after each cloud flight.
-- Use **1** for Adventure (48° elevation and 43° rotation), **2** for Tactical, **3** for Cinematic, or **R** to reset. The bottom-right controls offer the same views. Use **Skip intro** to go straight to the first selection.
+- Use **1** for Adventure (48° elevation and 43° rotation), **2** for Tactical, **3** for Cinematic, or **R** to reset. The same views are in **Settings → Board camera**. Use **Skip intro** to go straight to the first selection.
 - The recap shows who fell and why. It advances automatically. The next Practice timer starts once the remaining tiles reassemble. Devnet v2 reserves presentation time before the next input clock opens. Devnet v1 retains a compact summary.
 - Disable **Cinematics** to skip flights or use **Reduced** motion to shorten the reveal too.
 - Use Tab and Enter to select tiles. Escape closes a dialog or clears your selection.
@@ -47,7 +47,7 @@ The invitation opens Practice or Devnet. Pick a wizard portrait and choose **Sta
 | Forbidden Knowledge | See two exact colours. You cannot land on either tile this round, including backups. |
 | Moonflower | Plant a 2 × 2 region. Survive to the next turn to learn one remaining green there, if any. |
 | False Prophecy | Privately check safety and publish a blessing or curse. Violet claims can be bluffs. An undeclared prophecy defaults to a curse at timeout. |
-| Borrowed Time | Lock your provisional pin. After selection, take up to ten shared seconds to change it while viewing non-borrowers’ primaries. If everyone borrows, all casts are refunded and the window is skipped. |
+| Borrowed Time | Lock your provisional pin. If the landing timer expires first, the first legal tile becomes your provisional pin. Once everyone locks, you have ten shared seconds to see non-borrowers’ pins. Choose a tile and press **Seal final pin** to change yours, or let the timer keep the provisional pin. If everyone borrows, all casts are refunded and the window is skipped. |
 
 Turquoise marks verified clues, gold marks treasure and violet shows player claims. No new spells are drawn during Collapse. Credits have no cash value.
 

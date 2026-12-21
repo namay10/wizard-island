@@ -59,11 +59,11 @@ for (const [id, seed, ids] of cases)
       if (id === 3) await capture(page, "draw");
       await button(page, spells[id]).click();
       await expect(page.locator(".spellDetail")).toBeVisible();
-      if (id === 7) await button(page, "Spend 2").click();
+      await button(page, "Use power").click();
       if (id === 1) await page.locator(".memorySpot").first().click();
       for (const i of ids) await tiles.nth(i).click();
       await expect(page.locator(".creditReadout")).toContainText(
-        (id === 1 ? 2 : 1) + " / 5",
+        (id === 1 ? 1 : 0) + " / 5",
       );
       await expect(page.locator(".reading")).toContainText(spells[id]);
       await expect(page.locator('.seals [aria-disabled="true"]')).toHaveCount(
@@ -108,11 +108,13 @@ test("a spell remains responsive while the owl flies, and cancellation never spe
   await load(page, 48);
   const tile = page.locator(".tile");
   await button(page, "Forbidden Knowledge").click();
+  await button(page, "Use power").click();
   await tile.nth(6).click();
   await button(page, "Cancel").click();
-  await expect(page.locator(".creditReadout")).toContainText("3 / 5");
+  await expect(page.locator(".creditReadout")).toContainText("2 / 5");
   await expect(page.locator(".spellTarget")).toHaveCount(0);
   await button(page, "Sacrificial Stone").click();
+  await button(page, "Use power").click();
   for (const t of [6, 8, 12]) await tile.nth(t).click();
   const timings = await page.evaluate(async () => {
     const start = performance.now();
@@ -135,5 +137,61 @@ test("a spell remains responsive while the owl flies, and cancellation never spe
   expect(timings.count).toBeGreaterThan(2);
   await tile.nth(2).click();
   await expect(button(page, "Lock in")).toBeEnabled();
-  await expect(page.locator(".creditReadout")).toContainText("1 / 5");
+  await expect(page.locator(".creditReadout")).toContainText("0 / 5");
+});
+
+test("hover and keyboard focus leave the draw, timer and counts alone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await load(page, 48);
+  await page.evaluate(() => document.fonts.ready);
+  const rail = page.locator(".pool");
+  const legend = page.locator(".legend");
+  const before = await rail.boundingBox(),
+    counts = await legend.boundingBox();
+  for (const choice of await rail.getByRole("button").all()) {
+    await choice.hover();
+    await choice.focus();
+    await expect(page.locator(".spellDetail")).toHaveCount(0);
+    expect(await rail.boundingBox()).toEqual(before);
+    expect(await legend.boundingBox()).toEqual(counts);
+  }
+  await button(page, "Forbidden Knowledge").click();
+  await button(page, "Sacrificial Stone").hover();
+  await expect(page.locator(".spellDetail")).toContainText(
+    "Forbidden Knowledge",
+  );
+  await button(page, "Borrowed Time").click();
+  await expect(page.locator(".spellDetail")).toContainText("Borrowed Time");
+  await page.waitForTimeout(1150);
+  expect(await rail.boundingBox()).toEqual(before);
+  expect(await legend.boundingBox()).toEqual(counts);
+  await expect(page.locator(".intro b")).toHaveText("30s");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".spellDetail")).toHaveCount(0);
+  await expect(page.locator(".creditReadout")).toContainText("2 / 5");
+});
+test("Borrowed Time after a landing timeout reveals pins and permits a contest", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await load(page, 0);
+  await button(page, "Borrowed Time").click();
+  await button(page, "Use power").click();
+  await expect(page.locator(".creditReadout")).toContainText("0 / 5");
+  await expect(page.locator(".borrowed")).toHaveCount(0);
+  await page.evaluate(() => {
+    const clock = Date.now;
+    Date.now = () => clock() + 31000;
+  });
+  await expect(page.locator(".roundLabel")).toContainText("Borrowed Time");
+  await expect(page.locator(".intro b")).toHaveText(/^(10|9)s$/);
+  await expect(page.locator(".instruction")).toContainText("keep A1");
+  const pin = page.locator(".tile:has(.borrowed)").first();
+  await expect(pin).toBeVisible();
+  await pin.click();
+  await expect(pin).toHaveAttribute("aria-pressed", "true");
+  await button(page, "Seal final pin").click();
+  await expect(page.locator(".duelPanel")).toContainText("is contested");
 });

@@ -4,6 +4,12 @@ Desktop release, 21 December 2026. Use Devnet test wallets only.
 
 The [v2 program](https://explorer.solana.com/address/22MbfTzAfm39JFeTzwWiCCC2dH9Dg59dFeu9hePVcQnL?cluster=devnet) is a separate deployment. The [deployment transaction](https://explorer.solana.com/tx/3uRBqMWYpcVnphc9U4UusjmaGsZycCifihvAvqDEdpVue4nV3g798iQVRfKzvNjQXKbM1hiU7ZgjXJrswaxm1rHd?cluster=devnet) installed the SBF v3 build. Downloading that program and comparing it byte for byte with the local build succeeded. The [v1 program](https://explorer.solana.com/address/66EmNgjmUQfFXUcrygHDKehHVfUpGnQXK4fMk7wveFzF?cluster=devnet) and its settled records remain available. The client derives accounts from the owner of the selected vault and dispatches replay by the recorded version.
 
+## Local balance change
+
+The local Practice build and newly initialized boards in the updated v2 source start each wizard with 2 credits. The deployed build described here and its existing replays start with 3. Spell costs, survival income and the cap are unchanged.
+
+New v2 boards write a single opening balance byte (2) before the first turn in private history. That puts the first disclosed turn at offset 233. Existing boards continue at offset 232. The verifier checks the length and the balance marker before replaying either ledger. The public turn view, private receipt, 220-byte turn records and v1 layout stay unchanged.
+
 ## Six-wallet acceptance
 
 Each run used six local test keypairs, six separate deposits, a fresh VRF result and a delegated MagicBlock private arena. The two fixtures contain only closed, publicly disclosed Vault and Arena accounts. Each match paid out 60,000,000 lamports in total. Every seat claimed, including zero entitlements. Both closed with zero liability.

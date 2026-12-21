@@ -5,6 +5,9 @@ pub fn start(a: &mut Play, b: &Board) -> Result<()> {
     let m = Match::new(b);
     a.arena.state = m.view();
     a.board.pending = encode(&m)?;
+    // Only newly initialized boards record the opening balance. Matches
+    // already in progress keep their original unprefixed history.
+    a.board.history.push(arcana::STARTING_CREDITS);
     a.arena.deadline = after(34)?;
     Ok(())
 }

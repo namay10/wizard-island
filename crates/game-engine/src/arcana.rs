@@ -13,6 +13,7 @@ pub const FORBID: u8 = 4;
 pub const FLOWER: u8 = 5;
 pub const PROPHECY: u8 = 6;
 pub const TIME: u8 = 7;
+pub const STARTING_CREDITS: u8 = 2;
 pub const COST: u8 = 2;
 pub const CAP: u8 = 5;
 pub const FULL: u8 = 31;
@@ -232,7 +233,10 @@ fn collisions(tiles: &[u8; 6]) -> u8 {
 impl Match {
     pub fn new(b: &Board) -> Self {
         let mut m = Self {
-            state: State::default(),
+            state: State {
+                credits: [STARTING_CREDITS; 6],
+                ..State::default()
+            },
             hands: [FULL; 6],
             step: LAND,
             required: ALL,

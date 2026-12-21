@@ -60,6 +60,7 @@ test("the guide stays interactive through Radar and reduced motion", async ({
   const lyra = page.getByRole("button", { name: "Ask Lyra how to play" });
   await expect(lyra.locator(".expression0 .actor[data-ready]")).toBeVisible();
   await page.getByRole("button", { name: "Radar", exact: true }).click();
+  await page.getByRole("button", { name: "Use power", exact: true }).click();
   await expect(lyra.locator(".expression3 .actor[data-ready]")).toBeVisible();
   await lyra.click();
   await expect(page.getByRole("dialog", { name: "rules" })).toBeVisible();

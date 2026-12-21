@@ -27,7 +27,7 @@ impl Practice {
             pending: Pending::default(),
             landing: Landing::default(),
             hands: [FULL_HAND; 6],
-            credits: [3; 6],
+            credits: [arcana::STARTING_CREDITS; 6],
             bytes: [0; 384],
             random: 1,
         }

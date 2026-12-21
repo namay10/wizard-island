@@ -55,6 +55,29 @@ fn deals_are_stable_and_single_offers_never_repeat() {
 }
 
 #[test]
+fn opening_cast_spends_the_balance_and_survival_restores_one() {
+    let b = Board::new([48; 32]);
+    let mut m = Match::new(&b);
+    assert_eq!(m.state.credits, [2; 6]);
+    m.log.offer = [RADAR, WHISPER, SACRIFICE];
+    m.cast(&b, 0, RADAR, [0, NONE, NONE]).unwrap();
+    let mut safe = m.state.intact & !b.red;
+    for i in 0..6 {
+        let t = tile(safe);
+        safe &= !bit(t);
+        m.submit(i, Action::landing(m.state.intact, 0, &[t]).unwrap())
+            .unwrap();
+    }
+    m.advance(&b, false).unwrap().unwrap();
+    assert_eq!(m.step, LAND);
+    assert_eq!(m.state.credits, [1, 3, 3, 3, 3, 3]);
+    m.log.offer = [RADAR, WHISPER, SACRIFICE];
+    let t = tile(safe);
+    assert_eq!(m.cast(&b, 0, WHISPER, [t, NONE, NONE]), Err(Error::Credits));
+    m.cast(&b, 1, WHISPER, [t, NONE, NONE]).unwrap();
+}
+
+#[test]
 fn public_claims_do_not_disclose_the_answer() {
     let b = Board::new([87; 32]);
     let mut m = Match::new(&b);
@@ -113,8 +136,8 @@ fn restrictive_spells_and_duel_fallbacks_share_the_same_legal_mask() {
     assert_eq!(r.assigned[1], 0);
     assert!(r.assigned[0] > 2);
     assert_eq!(m.hands[1], 15);
-    assert_eq!(m.state.credits[0], 1 + u8::from(m.state.alive & 1 != 0));
-    assert_eq!(m.state.credits[1], 3 + u8::from(m.state.alive & 2 != 0));
+    assert_eq!(m.state.credits[0], u8::from(m.state.alive & 1 != 0));
+    assert_eq!(m.state.credits[1], 2 + u8::from(m.state.alive & 2 != 0));
 }
 
 #[test]

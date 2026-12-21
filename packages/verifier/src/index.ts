@@ -99,10 +99,15 @@ export function replay(id: PublicKey, v: any, g: any) {
     "Roster or callback mismatch",
   );
   const turns = g.turn - 1;
+  // Original v2 transcripts begin the first turn immediately after the board.
+  // Newly initialized v2 boards prefix the history with their opening balance.
+  const hasOpeningBalance = modern && data.length === 233 + 220 * turns;
+  const historyStart = modern ? (hasOpeningBalance ? 233 : 232) : 274;
+  if (hasOpeningBalance) ensure(data[232] === 2, "Invalid opening balance");
   ensure(
     turns >= 1 &&
       turns <= 18 &&
-      data.length === (modern ? 232 + 220 * turns : 274 + 165 * turns) &&
+      data.length === historyStart + (modern ? 220 : 165) * turns &&
       publicOut.length === (modern ? 62 : 38) * turns,
     "Transcript length",
   );
@@ -141,7 +146,7 @@ export function replay(id: PublicKey, v: any, g: any) {
     turn: 1,
     alive: 63,
     intact: 1048575,
-    credits: indices.map(() => 3),
+    credits: indices.map(() => (hasOpeningBalance ? data[232] : 3)),
     pos: indices.map(() => 255),
     stayed: 0,
     pot: 0,
@@ -158,7 +163,7 @@ export function replay(id: PublicKey, v: any, g: any) {
     const check = (ok: unknown, msg: string) =>
       ensure(ok, "Turn " + turn + " — " + msg);
     check(s.phase !== 3, "play after victory");
-    const at = modern ? 232 + 220 * (turn - 1) : 274 + 165 * (turn - 1),
+    const at = historyStart + (modern ? 220 : 165) * (turn - 1),
       auto = data[at + (modern ? 192 : 126)];
     const publicAt = (turn - 1) * (modern ? 62 : 38);
     const assigned = modern

@@ -6,7 +6,7 @@ import { figurine, random } from "./sculpt.ts";
 import { Sanctuary, Halo, halo as glow } from "./Sanctuary.tsx";
 import { Tile, LiftSparks, X, Z, ease, limit, fallAt } from "./Tiles.tsx";
 import type { View } from "./Camera.ts";
-import { seconds, type Shot } from "./Sequence.tsx";
+import { seconds, victorySeconds, type Shot } from "./Sequence.tsx";
 import type { Snapshot } from "./model.ts";
 import { active, seats, tiles } from "../../../packages/sdk/src/index.ts";
 
@@ -230,14 +230,7 @@ function Wizard({
   const isOut = !active(snap.s.alive, i),
     win = snap.s.phase === 3 && !revealing && !isOut;
   const fly = revealing ? previous?.s.phase === 2 : snap.s.phase === 2;
-  const size =
-    win && data.celebrating
-      ? 1.55
-      : count === 1
-        ? 0.88
-        : count < 4
-          ? 0.63
-          : 0.42;
+  const size = win ? 1.55 : count === 1 ? 0.88 : count < 4 ? 0.63 : 0.42;
   const shift = count === 1 ? 0 : (Math.PI * 2 * slot) / count;
   useFrame(({ camera, clock }) => {
     const t = clock.elapsedTime;
@@ -245,14 +238,8 @@ function Wizard({
     const shotTime = seconds(data.shot);
     const elapsed = reduced ? 4 : revealing ? shotTime : t - start.current,
       anim = reduced ? 0 : t;
-    const x =
-        win && data.celebrating
-          ? 0
-          : X(tile) + (count === 1 ? 0 : Math.cos(shift) * 0.27),
-      z =
-        win && data.celebrating
-          ? 0.8
-          : Z(tile) + (count === 1 ? 0 : Math.sin(shift) * 0.27);
+    const x = win ? 0 : X(tile) + (count === 1 ? 0 : Math.cos(shift) * 0.27),
+      z = win ? 0.8 : Z(tile) + (count === 1 ? 0 : Math.sin(shift) * 0.27);
     const drop =
       1 -
       ease(
@@ -268,8 +255,11 @@ function Wizard({
         ? 0
         : limit((elapsed - fallAt(snap.history.at(-1)!.victims[i])) / 1.13)
       : 0;
-    const exit =
-      revealing && !isOut && !reduced ? ease((elapsed - 4.04) / 0.74) : 0;
+    const exit = win
+      ? ease((shotTime - (victorySeconds - 0.45)) / 0.45)
+      : revealing && !isOut && !reduced
+        ? ease((elapsed - 4.04) / 0.74)
+        : 0;
     const entrance =
       data.shot.act === "flight" ? 1 - ease((shotTime - 6.1) / 0.89) : 0;
     root.current.visible =
@@ -484,6 +474,8 @@ function World({ data }: { data: SceneProps }) {
       return previous.s.phase === 1
         ? snap.history.at(-1)!.assigned[i]
         : snap.s.pos[i];
+    // The result card keeps the winner visible once all tile colours appear.
+    if (snap.s.phase === 3 && !data.celebrating) return -1;
     if (!active(snap.s.alive, i)) return -1;
     if (i === snap.seat && data.dest >= 0) return data.dest;
     if (snap.s.phase > 1) return snap.s.pos[i];
@@ -494,7 +486,7 @@ function World({ data }: { data: SceneProps }) {
       {!data.reduced &&
         snap.arcana &&
         data.shot.act === "play" &&
-        [1, 2, 7].includes(snap.arcana.step) && (
+        [1, 2].includes(snap.arcana.step) && (
           <SpellEffects
             seat={snap.seat}
             key={snap.s.turn}

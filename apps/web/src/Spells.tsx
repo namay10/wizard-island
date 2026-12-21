@@ -38,7 +38,7 @@ export const hints = [
   "Reveal two colours. Both tiles are off limits to you this round.",
   "Plant in a 2 × 2 area. Survive to find one remaining green there.",
   "Read a tile privately, then bless or curse it in public. You can bluff.",
-  "Lock a pin. See non-borrowers’ pins and get 10 seconds to change yours.",
+  "After pins lock, see non-borrowers’ pins and get 10 seconds to change yours.",
 ];
 export const targetCount = [1, 1, 1, 3, 2, 1, 1, 0];
 const tone = ["Grey", "Red", "Green", "Safe", "Red or green"];
@@ -83,8 +83,8 @@ export function result(v: Arcana) {
       return r === 0
         ? "All borrowed · Refunded"
         : v.step === 7
-          ? "Change your pin or keep it"
-          : "Extra time after all pins lock";
+          ? "Other borrowers stay hidden"
+          : "+10s after all pins lock";
   }
   return "";
 }
@@ -139,16 +139,18 @@ export function Glyph({ id }: { id: number }) {
 }
 type PoolProps = {
   v: Arcana;
+  preview: number;
   chosen: number;
   targets: number[];
   valid: boolean;
   credits: number;
-  select: (id: number) => void;
+  select: (id: number, arm?: boolean) => void;
   cast: (kind: number, args: number[]) => void;
   who: (i: number) => string;
 };
 export function SpellPool({
   v,
+  preview,
   chosen,
   targets,
   valid,
@@ -159,106 +161,119 @@ export function SpellPool({
 }: PoolProps) {
   const using = chosen < 8,
     used = v.spell < 8,
-    kind = used ? v.spell : chosen,
+    kind = used ? v.spell : preview,
+    available = valid && !used && credits >= 2 && v.step === 1,
+    open = preview < 8 && !used && v.step === 1,
+    signals = v.bloom <= 20 || v.signals.some(([k]) => k === 3 || k === 6),
     claim = v.spell === 6 && v.args[1] === NONE;
-  const [preview, show] = React.useState(NONE);
-  const visible = using ? chosen : preview;
   return (
-    <aside className="pool grimoire" aria-label="Spell pool">
-      <strong>
-        {v.step === 2 ? "Collapse" : v.step === 7 ? steps[7] : "Spell draw"}
-      </strong>
-      {v.offer.length > 0 && (
-        <div className="seals">
-          {v.offer.map((id) => (
-            <button
-              key={id}
-              aria-label={spells[id]}
-              aria-pressed={kind === id}
-              aria-disabled={!valid || used || credits < 2}
-              onMouseEnter={() => show(id)}
-              onMouseLeave={() => show(NONE)}
-              onFocus={() => show(id)}
-              onBlur={() => show(NONE)}
-              onClick={() => {
-                if (valid && !used && credits >= 2)
-                  select(id === chosen ? NONE : id);
-              }}
-            >
-              <Glyph id={id} />
-              <span>{spells[id]}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      <small>
-        {v.step === 2
-          ? "Spells rest · Hold costs 1"
-          : used
-            ? "Spell cast"
-            : credits < 2
-              ? "Need 2 credits"
-              : "Choose one · 2 credits"}
-      </small>
-      {visible < 8 && !used && (
-        <section className="spellDetail">
-          <b>{spells[visible]}</b>
-          <span>{hints[visible]}</span>
-          {using && (
-            <div>
-              {chosen === 7 && (
-                <button disabled={!valid} onClick={() => cast(7, [])}>
-                  Spend 2
-                </button>
-              )}
+    <>
+      <aside className="pool grimoire" aria-label="Spell pool">
+        <strong>
+          {v.step === 2 ? "Collapse" : v.step === 7 ? steps[7] : "Spell draw"}
+        </strong>
+        {v.offer.length > 0 && (
+          <div className="seals">
+            {v.offer.map((id) => (
               <button
+                key={id}
+                aria-label={spells[id]}
+                aria-pressed={kind === id}
+                aria-disabled={!available}
+                aria-expanded={open && preview === id}
+                aria-controls={
+                  open && preview === id ? "spell-description" : undefined
+                }
                 onClick={() => {
-                  show(NONE);
-                  select(NONE);
+                  if (available) select(id === preview ? NONE : id);
                 }}
               >
-                Cancel
+                <Glyph id={id} />
+                <span>{spells[id]}</span>
               </button>
+            ))}
+          </div>
+        )}
+        <small>
+          {v.step === 2
+            ? "Spells rest · Hold costs 1"
+            : used
+              ? "Spell cast"
+              : credits < 2
+                ? "Need 2 credits"
+                : "Choose one · 2 credits"}
+        </small>
+      </aside>
+      {(open || claim || signals) && (
+        <div className="spellNotes">
+          {open && (
+            <section
+              className="spellDetail"
+              id="spell-description"
+              aria-label={spells[preview]}
+            >
+              <b>{spells[preview]}</b>
+              <span>{hints[preview]}</span>
+              <div>
+                {using ? (
+                  <small>
+                    {targets.length
+                      ? targets.map(tileName).join(" · ")
+                      : "Choose"}{" "}
+                    · {targets.length}/{targetCount[chosen]}
+                  </small>
+                ) : (
+                  <button
+                    disabled={!available}
+                    onClick={() =>
+                      targetCount[preview] === 0
+                        ? cast(preview, [])
+                        : select(preview, true)
+                    }
+                  >
+                    Use power
+                  </button>
+                )}
+                <button onClick={() => select(NONE)}>Cancel</button>
+              </div>
+            </section>
+          )}
+          {claim && (
+            <div className="declare">
+              {[1, 0].map((k) => (
+                <button key={k} disabled={!valid} onClick={() => cast(8, [k])}>
+                  {k ? "Bless" : "Curse"}
+                </button>
+              ))}
             </div>
           )}
-        </section>
-      )}
-      {using && targets.length > 0 && (
-        <small>
-          {targets.map(tileName).join(" · ")}　{targets.length}/
-          {targetCount[chosen]}
-        </small>
-      )}
-      {claim && (
-        <div className="declare">
-          {[1, 0].map((k) => (
-            <button key={k} disabled={!valid} onClick={() => cast(8, [k])}>
-              {k ? "Bless" : "Curse"}
-            </button>
-          ))}
+          {signals && (
+            <div className="signals">
+              {v.bloom <= 20 && (
+                <span className="bloom">
+                  {v.bloom === 20
+                    ? "Moonflower · No green left"
+                    : "Moonflower · Green at " + tileName(v.bloom)}
+                </span>
+              )}
+              {v.signals.map(([k, t, a, b], i) =>
+                k === 6 || k === 3 ? (
+                  <span className={k === 6 ? "prediction" : "offering"} key={i}>
+                    {who(i)}{" "}
+                    {k === 6
+                      ? (a ? "blessed " : "cursed ") + tileName(t)
+                      : "offered " + [t, a, b].map(tileName).join(" ")}
+                  </span>
+                ) : null,
+              )}
+              {v.signals.some(([k]) => k === 6) && (
+                <small>Violet claims can be false</small>
+              )}
+            </div>
+          )}
         </div>
       )}
-      {v.bloom <= 20 && (
-        <span className="bloom">
-          {v.bloom === 20
-            ? "Moonflower · No green left"
-            : "Moonflower · Green at " + tileName(v.bloom)}
-        </span>
-      )}
-      {v.signals.map(([k, t, a, b], i) =>
-        k === 6 || k === 3 ? (
-          <span className={k === 6 ? "prediction" : "offering"} key={i}>
-            {who(i)}{" "}
-            {k === 6
-              ? (a ? "blessed " : "cursed ") + tileName(t)
-              : "offered " + [t, a, b].map(tileName).join(" ")}
-          </span>
-        ) : null,
-      )}
-      {v.signals.some(([k]) => k === 6) && (
-        <small>Violet claims can be false</small>
-      )}
-    </aside>
+    </>
   );
 }
 export function Intel({

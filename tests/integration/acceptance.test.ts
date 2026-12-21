@@ -170,11 +170,12 @@ test("Practice rejects stale or illegal decisions without changing the clock sta
   const fresh = () => play(0, Array(32).fill(21));
   const start = fresh(),
     tiles = rank(state(start.slice(32, 108)).intact, [4, 10]);
+  assert.deepEqual([...start.slice(39, 45)], Array(6).fill(2));
   assert.equal(start[199], 2);
   assert.equal(start[200], 5);
   play(2, [...tiles, 1], false);
   play(1, [19], false);
-  assert.equal(play(1, [6])[39], 1);
+  assert.equal(play(1, [6])[39], 0);
   play(1, [6], false);
   const conflict = play(2, [...tiles, 0]);
   assert.equal(conflict[161], 4);
@@ -191,12 +192,12 @@ test("Practice rejects stale or illegal decisions without changing the clock sta
   play(6, [5], false);
   assert.equal(paid[161], 0);
   assert.equal(paid[169], 15);
-  assert.equal(paid[39], 2);
+  assert.equal(paid[39], 1);
   assert.equal(fresh()[169], 31);
   play(2, [...tiles, 0]);
   play(4, [1]);
   const saved = play(6, [5]);
-  assert.equal(saved[39], 4);
+  assert.equal(saved[39], 3);
   assert.deepEqual(paid.slice(115, 153), saved.slice(115, 153));
   assert.deepEqual(paid.slice(169, 199), saved.slice(169, 199));
   fresh();

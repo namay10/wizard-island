@@ -413,8 +413,7 @@ button.bladeCard:enabled:hover .blade {
   width: 2.1rem;
   height: 2.1rem;
 }
-.replacing
-  :is(.controls, .roster, .intro, .pool, .guide, .legend, header, footer) {
+.replacing :is(.controls, .roster, .intro, .spellRail, .guide, header, footer) {
   visibility: hidden;
 }
 .creditReadout {

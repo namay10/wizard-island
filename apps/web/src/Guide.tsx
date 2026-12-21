@@ -1,3 +1,4 @@
+import { Orbit, Grid2X2, Clapperboard, Compass } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import { Character } from "./Character.tsx";
 export function Portrait({ index }: { index: number }) {
@@ -47,9 +48,11 @@ export function Guide({
   );
 }
 export function Settings({
+  camera,
   settings,
   update,
 }: {
+  camera?: (preset: number) => void;
   settings: Record<string, string>;
   update: (key: string, value: string) => void;
 }) {
@@ -78,6 +81,30 @@ export function Settings({
           </select>
         </label>
       ))}
+      {camera && (
+        <fieldset className="camera">
+          <legend>Board camera</legend>
+          {[Orbit, Grid2X2, Clapperboard, Compass].map((Icon, j) => {
+            const label = [
+              "Adventure",
+              "Tactical",
+              "Cinematic",
+              "Reset camera",
+            ][j];
+            return (
+              <button
+                key={label}
+                aria-label={label}
+                onClick={() => camera(j + 1)}
+              >
+                <Icon />
+                {label}
+                <kbd>{j === 3 ? "R" : j + 1}</kbd>
+              </button>
+            );
+          })}
+        </fieldset>
+      )}
       <p>
         Drag to orbit, scroll to zoom, or right-drag or Shift-drag to pan. Use
         1, 2 or 3 for camera views and R to reset. Esc clears your choices. Turn
