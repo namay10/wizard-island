@@ -1,3 +1,4 @@
+import { VIEW3, stormView } from "./collapse.ts";
 import { Buffer } from "buffer";
 export const spells = [
   "Radar",
@@ -17,22 +18,49 @@ export const steps: Record<number, string> = {
   5: "Choose another tile",
   6: "Choose a sword",
   7: "Borrowed Time",
+  8: "Move",
+  9: "Smash",
+  10: "Signal",
+  11: "Feint",
+  12: "Signal",
+  13: "Feint",
+  14: "Signal",
+  15: "Feint",
 };
 export const seconds = (s: number) =>
-  s === 7 ? 10 : s === 4 ? 3 : s === 5 || s === 6 ? 5 : 30;
+  s >= 10
+    ? s % 2
+      ? 3
+      : 5
+    : s === 9
+      ? 18
+      : s === 8
+        ? 12
+        : s === 7
+          ? 10
+          : s === 4
+            ? 3
+            : s === 5 || s === 6
+              ? 5
+              : 30;
 export function decodeClash(data: Uint8Array) {
   if (data.length !== 24) throw Error("Invalid duel record");
   const row = (i: number) => Array.from(data.subarray(i, i + 6));
   return { primary: row(0), claim: row(6), swords: row(12), sudden: row(18) };
 }
 export function viewV2(data: Uint8Array, personal?: Uint8Array) {
-  if (data.length !== 125) throw Error("Invalid shared view");
+  if (data.length !== 125 && data.length !== VIEW3)
+    throw Error("Invalid shared view");
   const b = Buffer.from(data);
   const a =
-    personal?.length === 54 ? Buffer.from(personal) : Buffer.alloc(54, 255);
+    personal &&
+    (personal.length === 54 || (data.length === VIEW3 && personal.length >= 56))
+      ? Buffer.from(personal.subarray(0, 54))
+      : Buffer.alloc(54, 255);
   const pick = (start: number, n = 6) => [...b.subarray(start, start + n)];
   const signals = Array.from({ length: 6 }, (_, i) => pick(88 + i * 4, 4));
   return {
+    storm: data.length === VIEW3 ? stormView(b, personal) : undefined,
     step: b[76],
     required: b[77],
     ready: b[78],

@@ -1,0 +1,367 @@
+.forecast,
+.finalPulse {
+  color: var(--ivory);
+  background:
+    radial-gradient(ellipse at 80% -10%, #70385077, transparent 63%),
+    linear-gradient(157deg, #311c36f7, #190f24fa);
+  box-shadow:
+    0 0.6rem 2rem #150b2644,
+    inset 0 0 0 3px #1a0c25,
+    inset 0 0 0 4px #f2c18533;
+  border: 1px solid #e4ad76;
+}
+.forecast {
+  width: 100%;
+  padding: 1em;
+  border-radius: 1.1rem;
+  font-size: 0.91rem;
+}
+.forecast h3,
+.forecast button,
+.pulseChoices,
+.pulseChoices button,
+.pulseScore,
+.riskOrder,
+.paths {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+.forecast h3 {
+  font: 600 1.17rem var(--serif);
+  margin: 0 0 0.55rem;
+  color: #ffe3a9;
+}
+.forecast h3 svg {
+  width: 1.16em;
+}
+.forecast .lens {
+  border-block: 1px solid #f5c4933a;
+  padding: 0.55em 0;
+  line-height: 1.42;
+  height: 8em;
+  overflow: auto;
+}
+.lens strong {
+  color: #94f5eb;
+}
+.lens p {
+  color: #f7e2e7;
+  margin-top: 0.32em;
+  overflow-wrap: anywhere;
+}
+.forecast .orderLabel,
+.duelKicker,
+.pulseRole {
+  font-weight: 750;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #ffe0a8;
+  font-size: 0.78em;
+  margin: 0.8em 0 0.55em;
+}
+.riskOrder {
+  gap: 0.32em;
+  min-height: 3.48em;
+}
+.riskOrder span {
+  text-align: center;
+  min-width: 0;
+}
+.riskOrder .face {
+  width: 2.14em;
+  max-width: 100%;
+  border-width: 1px;
+}
+.riskOrder .threatened {
+  color: #ffa3b4;
+}
+.riskOrder .threatened .face {
+  border-color: #ff6c8a;
+  box-shadow: 0 0 12px #ff4257;
+}
+.autoAction {
+  display: block;
+  color: #e6cddd;
+  margin: 0.52rem 0;
+}
+.forecast button {
+  border-radius: 0.52em;
+  justify-content: center;
+  font-weight: 700;
+  border: 1px solid #e2ac6873;
+  background: #75476733;
+  min-height: 2.3em;
+  width: 100%;
+  font-size: 0.95em;
+  color: #ffe4b9;
+  margin-top: 0.42em;
+}
+.modal .claimNote {
+  color: #dfb4ff;
+}
+.modal .verifiedNote {
+  color: #83e5e6;
+}
+.modal .treasureNote {
+  color: #ffdb8f;
+}
+.modal s {
+  opacity: 0.72;
+}
+.finalPulse {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  top: 47%;
+  width: min(36rem, 46vw);
+  transform: translate(-50%, -50%);
+  padding: 1.3rem 1.6rem 1.4rem;
+  text-align: center;
+  border-radius: 1.55rem;
+  background:
+    radial-gradient(ellipse at 50% 33%, #62304aba, transparent 57%),
+    linear-gradient(160deg, #21172bec, #1d1025fa);
+  backdrop-filter: blur(5px);
+}
+.finalPulse .duelKicker {
+  font-size: 0.83rem;
+  margin: 0 auto 0.82rem;
+  letter-spacing: 0.17em;
+}
+.duelArena {
+  display: grid;
+  grid-template-columns: 26% 1fr 26%;
+  align-items: center;
+}
+.finalist {
+  display: grid;
+  justify-items: center;
+  gap: 0.32em;
+  grid-row: 1;
+}
+.finalist.dodger .pulseRole {
+  color: #97eee6;
+}
+.finalist:nth-child(2) {
+  grid-column: 3;
+}
+.finalist .pulseRole {
+  margin: 0.18em;
+}
+.finalist .face {
+  width: 4.75rem;
+  box-shadow:
+    0 0 0 3px #291331,
+    0 0 0 4px #ffe0a866,
+    0 0 23px #f2984352;
+}
+.finalist.dodger .face {
+  border-color: #85e5e4;
+}
+.finalist strong {
+  font: 600 1.22rem var(--serif);
+  margin-top: 0.25em;
+}
+.finalPulse small {
+  color: #dbc5d4;
+  font-size: 0.83rem;
+}
+.pulseScore {
+  margin: 0.19rem 0.1rem;
+  gap: 0.65rem;
+}
+.pulseScore i {
+  width: 0.73em;
+  height: 0.73em;
+  transform: rotate(45deg);
+  background: #251125;
+  border: 1px solid #bc895e;
+}
+.pulseScore i.lit {
+  background: #ffdc7c;
+  box-shadow: 0 0 10px #ffac4a;
+}
+.sealCore {
+  grid-area: 1/2;
+  min-width: 0;
+}
+.sealCore svg {
+  width: 100%;
+  filter: drop-shadow(0 0 12px #ff417e9c);
+}
+.pulseTrail {
+  stroke-dasharray: 12 12 1 8;
+  stroke-linecap: round;
+}
+main:not(.reduced) .pulseTrail {
+  animation: pulseTrail 2s linear infinite;
+}
+@keyframes pulseTrail {
+  to {
+    stroke-dashoffset: -66;
+  }
+}
+.paths {
+  justify-content: space-between;
+  color: #ffe3c0;
+  font-size: 0.93em;
+}
+.paths span {
+  border: 1px solid #e1a67466;
+  background: #1c1029b8;
+  border-radius: 2em;
+  padding: 0.25em 0.82em;
+}
+.pulseSummary {
+  color: #ffda94;
+  padding: 0.68em 0.2em;
+  border-block: 1px solid #ffcd922e;
+  margin: 0.78em 0;
+  font-size: 0.93em;
+}
+.finalPulse h2 {
+  font: 600 1.65rem var(--serif);
+  margin: 0 0 0.32rem;
+}
+.finalPulse p {
+  font-size: 0.94em;
+  color: #fce8dc;
+}
+.pulseChoices {
+  gap: 1.1rem;
+  justify-content: center;
+  margin: 0.9em auto;
+}
+.pulseChoices button {
+  justify-content: center;
+  flex: 1;
+  min-height: 3rem;
+  border: 1px solid #e4af7f;
+  border-radius: 0.75rem;
+  background: linear-gradient(#72415a, #482746);
+  font: 600 1.22rem var(--serif);
+  box-shadow:
+    inset 0 1px #ffe2bd52,
+    0 4px 6px #13071b61;
+}
+.pulseChoices button:nth-child(2) {
+  background: linear-gradient(#3a6372, #2a374f);
+  border-color: #7fd6df;
+}
+.pulseChoices button:enabled:hover,
+.forecast button:hover {
+  filter: brightness(1.3);
+}
+.pulseChoices small {
+  font:
+    600 0.8rem "Manrope Variable",
+    sans-serif;
+}
+main.finalExchange .controls.bar {
+  visibility: hidden;
+}
+main.finalExchange .bar :is(.session, .next) {
+  visibility: visible;
+}
+main.finalExchange .guide {
+  display: none;
+}
+.collapseModes {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 0.85rem auto;
+}
+.collapseModes button {
+  padding: 0.58rem 0.74rem;
+  background: #432742;
+  border: 1px solid #d49f686e;
+  border-radius: 0.55rem;
+  font-size: 0.94rem;
+}
+.collapseModes button[aria-pressed="true"] {
+  background: #693752;
+  color: var(--gold);
+  border-color: var(--gold);
+}
+.space .tile.previewable .marker:empty:after,
+.space .tile.blastRisk .marker:empty:after,
+.space .tile.departed .marker:empty:after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 6.8vh;
+  height: 5.4vh;
+  border: 2px dashed #fff1ac;
+  border-radius: 50%;
+  box-shadow: 0 0 12px #ffb33e;
+  background: #ffc46622;
+}
+.space .tile.departed .marker:empty:after {
+  width: 3.8vh;
+  height: 3vh;
+  opacity: 0.6;
+}
+.space .tile.blastRisk .marker:empty:after {
+  border: 2px solid #ff7f95;
+  box-shadow: 0 0 20px #ff336e;
+  background: #eb254a38;
+}
+.flat .tile.previewable {
+  outline: 3px dashed #fff191;
+}
+.flat .tile.blastRisk {
+  outline: 3px solid #ff5878;
+  background: #8b2e4c;
+}
+.flat .tile.departed {
+  border: 1px dashed #ffce85b5;
+}
+.storm .instruction {
+  max-width: min(50vw, 45rem);
+}
+@media (max-aspect-ratio: 16/10) {
+  .forecast {
+    font-size: 0.86rem;
+  }
+}
+.sealCore svg {
+  height: auto;
+  display: block;
+}
+.waveBeat span {
+  font: 600 1.42rem var(--serif);
+  background: var(--panel);
+  border: var(--rim);
+  box-shadow: var(--shadow);
+  border-radius: 1.25rem;
+  padding: 0.65em 1.25em;
+}
+.waveBeat small {
+  display: block;
+  color: var(--gold);
+  font:
+    600 0.9rem "Manrope Variable",
+    sans-serif;
+  margin-top: 0.35em;
+}
+.exchangeLog,
+.exchangeRow {
+  display: grid;
+  gap: 0.25rem;
+}
+.exchangeRow {
+  margin-top: 0.55rem;
+  padding: 0.6rem 0.85rem;
+  background: #21132d;
+  border-left: 2px solid #ce8799;
+  border-radius: 0.35rem;
+  font-size: 0.88rem;
+}
+.exchangeRow b {
+  color: #ffdb9a;
+}

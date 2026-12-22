@@ -254,18 +254,22 @@ impl State {
         }
     }
     pub fn audit(&self, b: &Board) -> Result<()> {
+        self.audit_result(b, false)
+    }
+    fn audit_result(&self, b: &Board, shared: bool) -> Result<()> {
         let n = self.alive.count_ones();
         check(
             n > 0
                 && self.alive & !ALL == 0
                 && self.intact & !GRID == 0
-                && (self.intact & b.red).count_ones() + 1 == n
+                && (!shared || (n == 2 && self.phase == DONE && self.pot == 0))
+                && (self.intact & b.red).count_ones() + 1 + u32::from(shared) == n
                 && b.red.count_ones() == 5
                 && b.green.count_ones() == 4
                 && b.red & b.green == 0
                 && self.credits.iter().all(|&c| c <= 3)
-                && (n == 1) == (self.phase == DONE)
-                && self.turn <= MAX_TURNS + u8::from(n == 1),
+                && (n == 1 || shared) == (self.phase == DONE)
+                && self.turn <= MAX_TURNS + u8::from(self.phase == DONE),
             Error::Invariant,
         )?;
         let active = if self.phase == DONE {
@@ -478,10 +482,27 @@ pub fn resolve(
     } else {
         collapse(&mut s, b, &actions, &mut o, ties)?
     }
+    settle(&mut s, b, &mut o)?;
+    s.audit(b)?;
+    Ok((
+        s,
+        Turn {
+            actions,
+            automatic,
+            outcome: o,
+        },
+    ))
+}
+
+fn settle(s: &mut State, b: &Board, o: &mut Outcome) -> Result<()> {
+    settle_result(s, b, o, false)
+}
+fn settle_result(s: &mut State, b: &Board, o: &mut Outcome, shared: bool) -> Result<()> {
     o.red = o.spent & b.red;
     o.green = o.spent & b.green;
     check(
-        o.spent & !s.intact == 0 && o.eliminated.count_ones() == o.red.count_ones(),
+        o.spent & !s.intact == 0
+            && o.eliminated.count_ones() + u32::from(shared) == o.red.count_ones(),
         Error::Invariant,
     )?;
     s.alive &= !o.eliminated;
@@ -501,7 +522,26 @@ pub fn resolve(
         }
     }
     let n = s.alive.count_ones();
-    if n == 1 {
+    if shared {
+        check(
+            n == 2 && (s.intact & b.red) == 0 && o.tied & o.red != 0,
+            Error::Invariant,
+        )?;
+        s.phase = DONE;
+        // Both stakes return intact. Allocate any indivisible lamport by
+        // board position, then seat only if the two wizards overlap.
+        let first = (0..6)
+            .filter(|&i| s.alive & (1 << i) != 0)
+            .min_by_key(|&i| s.pos[i])
+            .ok_or(Error::Invariant)?;
+        for i in 0..6 {
+            if s.alive & (1 << i) != 0 {
+                let award = STAKE + s.pot / 2 + if i == first { s.pot % 2 } else { 0 };
+                s.earned[i] = s.earned[i].checked_add(award).ok_or(Error::Invariant)?;
+            }
+        }
+        s.pot = 0;
+    } else if n == 1 {
         s.phase = DONE;
         let i = s.alive.trailing_zeros() as usize;
         s.earned[i] = s.earned[i]
@@ -513,15 +553,8 @@ pub fn resolve(
         s.phase = COLLAPSE
     }
     s.turn += 1;
-    s.audit(b)?;
-    Ok((
-        s,
-        Turn {
-            actions,
-            automatic,
-            outcome: o,
-        },
-    ))
+    Ok(())
 }
 
 pub mod arcana;
+pub mod collapse;

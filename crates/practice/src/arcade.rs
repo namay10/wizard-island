@@ -49,12 +49,116 @@ fn bot_policy(m: &mut Match, b: &Board, i: usize, rank: &mut Action) {
         rank.tiles.swap(0, 1)
     }
 }
+fn resolve_step(g: &mut Practice, m: &mut Match) -> Result<bool> {
+    if let Some((log, o, report)) = g
+        .storm
+        .advance_rules(m, &g.board, true, g.bytes[683] == 1)?
+    {
+        g.bytes[115..153].copy_from_slice(&borsh::to_vec(&o).unwrap());
+        g.bytes[175..199].copy_from_slice(&borsh::to_vec(&log.clash).unwrap());
+        g.bytes[640..683].copy_from_slice(&report.bytes());
+        return Ok(true);
+    }
+    Ok(false)
+}
+fn check_step(m: &Match, op: u8) -> Result<()> {
+    if m.step != op {
+        return Err(Error::Phase);
+    }
+    Ok(())
+}
+// Only public positions, the bot's own intel and a local coin toss inform the move.
+fn bot_choice(g: &mut Practice, m: &Match, i: usize) -> Result<u8> {
+    let legal = g.storm.legal(m, i);
+    let mut options: Vec<u8> = (0..=collapse::HOLD)
+        .filter(|t| legal & (1 << t) != 0)
+        .collect();
+    if options.is_empty() {
+        return Err(Error::Invalid);
+    }
+    if m.step == collapse::SMASH {
+        let p = &g.storm.public;
+        let intel = m.intel(i);
+        let score = |t: u8| -> i32 {
+            if t == collapse::HOLD {
+                return 1;
+            }
+            let us = collapse::distance(p.report.to[i], t);
+            let closest = (0..6)
+                .filter(|&j| i != j && m.state.alive & (1 << j) != 0)
+                .map(|j| collapse::distance(p.report.to[j], t))
+                .min()
+                .unwrap_or(0);
+            match intel[14 + t as usize] {
+                2 => 6,
+                1 if us > closest => 7,
+                1 if us < closest => -5,
+                0 | 3 => 2,
+                _ if us > closest => 4,
+                _ if us == closest => 2,
+                _ => 0,
+            }
+        };
+        let best = options.iter().map(|&t| score(t)).max().unwrap();
+        options.retain(|&t| score(t) == best);
+    }
+    Ok(options[g.sample(options.len())])
+}
+// Local-only tutorial boards. These never enter a multiplayer instruction.
+fn scenario(g: &mut Practice, m: &mut Match, op: u8) -> Result<()> {
+    let s = &mut m.state;
+    s.phase = COLLAPSE;
+    s.credits = [2; 6];
+    s.pos = [5, 8, 19, NONE, NONE, NONE];
+    s.alive = 7;
+    s.intact = (1 << 1) | (1 << 7) | (1 << 10) | (1 << 14) | (1 << 18);
+    g.board.red = (1 << 7) | (1 << 18) | 1 | (1 << 2) | (1 << 3);
+    g.board.green = (1 << 10) | (1 << 4) | (1 << 6) | (1 << 9);
+    if op == 18 || op == 19 {
+        s.alive = 3;
+        s.intact = 1 << 7;
+        s.pos = [6, 8, NONE, NONE, NONE, NONE];
+    }
+    if op == 21 {
+        s.alive = 3;
+        s.intact = (1 << 7) | (1 << 12);
+        s.pos = [6, 8, NONE, NONE, NONE, NONE];
+    }
+    if op == 20 {
+        s.alive = 3;
+        s.intact = (1 << 4) | (1 << 9);
+        s.pos = [0, 8, NONE, NONE, NONE, NONE];
+        g.board.red = 31;
+        g.board.green = (1 << 9) | (1 << 10) | (1 << 11) | (1 << 12);
+    }
+    s.pot = (6 - s.alive.count_ones() as u64) * STAKE;
+    m.step = COLLAPSE;
+    m.required = s.alive;
+    m.log = Default::default();
+    g.storm.start_rules(m, g.bytes[683] == 1)
+}
 fn process(g: &mut Practice, m: &mut Match, op: u8) -> Result<()> {
     let input = g.bytes;
-    if op == 0 {
+    if op == 0 || (16..=21).contains(&op) {
         g.run(0)?;
         *m = Match::new(&g.board);
         g.bytes[175..193].fill(NONE);
+        g.bytes[683] = u8::from(matches!(op, 0 | 17 | 20 | 21));
+        g.bytes[684] = op;
+        g.storm.public.escape = op == 16 || op == 19;
+        if op >= 17 {
+            scenario(g, m, op)?;
+        }
+    } else if m.state.phase == COLLAPSE {
+        check_step(m, op)?;
+        if input[0] != NONE {
+            if g.bytes[683] == 1 && op == collapse::MOVE {
+                g.storm.predict(m, 0, input[0], input[1])?;
+            } else {
+                g.storm.respond(m, 0, input[0])?;
+            }
+        }
+        resolve_step(g, m)?;
     } else if op == 8 {
         let c = m.cast(&g.board, 0, input[0], [input[1], input[2], input[3]])?;
         if c.kind == v2::RADAR {
@@ -85,9 +189,7 @@ fn process(g: &mut Practice, m: &mut Match, op: u8) -> Result<()> {
             return Err(Error::Phase);
         }
         loop {
-            if let Some((log, outcome)) = m.advance(&g.board, true)? {
-                g.bytes[115..153].copy_from_slice(&borsh::to_vec(&outcome).unwrap());
-                g.bytes[175..199].copy_from_slice(&borsh::to_vec(&log.clash).unwrap());
+            if resolve_step(g, m)? {
                 break;
             }
             for i in 1..6 {
@@ -126,7 +228,7 @@ fn process(g: &mut Practice, m: &mut Match, op: u8) -> Result<()> {
     }
     // Commit the bots before the human selects a stone so public offerings
     // and declarations are visible in time to act on them.
-    if m.state.phase != DONE && m.step <= 2 && (op == 0 || (2..=7).contains(&op)) {
+    if m.state.phase != DONE && m.step <= 2 && (op == 0 || op == 16 || (2..=7).contains(&op)) {
         let mut retreat = 0;
         g.state = m.state.clone();
         for i in 1..6 {
@@ -142,7 +244,37 @@ fn process(g: &mut Practice, m: &mut Match, op: u8) -> Result<()> {
         }
         g.bytes[380] = retreat;
     }
+    if m.state.phase == COLLAPSE {
+        for i in 1..6 {
+            if (m.required & !m.ready) & (1 << i) != 0 {
+                if g.bytes[684] == 21 {
+                    g.storm
+                        .respond(m, i, if m.step == collapse::MOVE { 8 } else { 12 })?;
+                } else {
+                    let choice = bot_choice(g, m, i)?;
+                    if g.bytes[683] == 1 && m.step == collapse::MOVE {
+                        let intel = m.intel(i);
+                        let mark = (0..20u8)
+                            .find(|&t| {
+                                m.state.intact & (1 << t) != 0 && intel[14 + t as usize] == 1
+                            })
+                            .unwrap_or(NONE);
+                        g.storm.predict(m, i, choice, mark)?;
+                    } else {
+                        g.storm.respond(m, i, choice)?;
+                    }
+                }
+            }
+        }
+    }
     g.state = m.state.clone();
+    g.bytes[384..479].copy_from_slice(&g.storm.view(m)[125..]);
+    let mut receipt = g.storm.intel(m, 0);
+    if g.bytes[683] == 1 && m.state.phase == COLLAPSE {
+        receipt[34] = m.log.decisions[0];
+    }
+    g.bytes[480] = receipt.len() as u8;
+    g.bytes[481..481 + receipt.len()].copy_from_slice(&receipt);
     g.bytes[201..326].copy_from_slice(&m.view());
     g.bytes[326..380].copy_from_slice(&m.intel(0));
     let mut public = m.state.clone();

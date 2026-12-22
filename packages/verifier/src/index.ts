@@ -1,3 +1,4 @@
+import { CollapseReplay } from "./collapse.ts";
 // Independent replay. Only byte decoding, addresses and SHA-256 are shared with the client.
 import { landingV2 } from "./v2.ts";
 import { PublicKey, Connection } from "@solana/web3.js";
@@ -5,6 +6,8 @@ import {
   hash,
   LEGACY,
   PROGRAM,
+  V3,
+  V4,
   viewV2,
   account,
   arenaOf,
@@ -69,7 +72,9 @@ export function generate(seed: Buffer) {
   };
 }
 export function replay(id: PublicKey, v: any, g: any) {
-  const modern = g.version === 2,
+  const v3 = g.version === 3 || g.version === 4,
+    storm = new CollapseReplay(g.version === 4),
+    modern = v3 || g.version === 2,
     hands = indices.map(() => 31),
     offers: number[][] = [];
   const data = Buffer.from(g.disclosure),
@@ -85,6 +90,10 @@ export function replay(id: PublicKey, v: any, g: any) {
   ensure(
     g.vault.equals(id) &&
       (deriveVault(v.creator, BigInt(v.nonce.toString())).equals(id) ||
+        (g.version === 4 &&
+          deriveVault(v.creator, BigInt(v.nonce.toString()), V4).equals(id)) ||
+        (g.version === 3 &&
+          deriveVault(v.creator, BigInt(v.nonce.toString()), V3).equals(id)) ||
         (!modern &&
           deriveVault(v.creator, BigInt(v.nonce.toString()), LEGACY).equals(
             id,
@@ -103,12 +112,13 @@ export function replay(id: PublicKey, v: any, g: any) {
   // Newly initialized v2 boards prefix the history with their opening balance.
   const hasOpeningBalance = modern && data.length === 233 + 220 * turns;
   const historyStart = modern ? (hasOpeningBalance ? 233 : 232) : 274;
+  if (v3) ensure(hasOpeningBalance && g.state.length === 220, "Rules 3 format");
   if (hasOpeningBalance) ensure(data[232] === 2, "Invalid opening balance");
   ensure(
     turns >= 1 &&
       turns <= 18 &&
       data.length === historyStart + (modern ? 220 : 165) * turns &&
-      publicOut.length === (modern ? 62 : 38) * turns,
+      publicOut.length === (v3 ? 105 : modern ? 62 : 38) * turns,
     "Transcript length",
   );
   const secrets = indices.map((i) => data.subarray(i * 32, i * 32 + 32));
@@ -165,18 +175,20 @@ export function replay(id: PublicKey, v: any, g: any) {
     check(s.phase !== 3, "play after victory");
     const at = historyStart + (modern ? 220 : 165) * (turn - 1),
       auto = data[at + (modern ? 192 : 126)];
-    const publicAt = (turn - 1) * (modern ? 62 : 38);
-    const assigned = modern
-      ? landingV2(
-          data.subarray(at, at + 220),
-          publicOut.subarray(publicAt, publicAt + 62),
-          s,
-          board.colors,
-          seed,
-          hands,
-          offers,
-        )
-      : [];
+    const publicAt = (turn - 1) * (v3 ? 105 : modern ? 62 : 38);
+    const inStorm = v3 && s.phase === 2;
+    const assigned =
+      modern && !inStorm
+        ? landingV2(
+            data.subarray(at, at + 220),
+            publicOut.subarray(publicAt, publicAt + 62),
+            s,
+            board.colors,
+            seed,
+            hands,
+            offers,
+          )
+        : [];
     const live = indices.filter((i) => has(s.alive, i));
     check(!(auto & ~s.alive), "timeout on inactive seat");
     const actions = indices.map((i) => [
@@ -266,6 +278,20 @@ export function replay(id: PublicKey, v: any, g: any) {
         }
         if (has(board.green, t)) o.paid |= 1 << i;
       }
+      if (v3)
+        storm.landing(
+          data.subarray(at, at + 220),
+          publicOut.subarray(publicAt + 62, publicAt + 105),
+        );
+    } else if (inStorm) {
+      storm.resolve(
+        s,
+        o,
+        data.subarray(at, at + 220),
+        publicOut.subarray(publicAt, publicAt + 105),
+        board.red,
+        board.green,
+      );
     } else {
       const stayed = s.stayed;
       s.stayed = 0;
@@ -332,15 +358,25 @@ export function replay(id: PublicKey, v: any, g: any) {
     }
     const alive = bits(s.alive);
     check(
-      bits(s.intact & board.red).length === alive.length - 1,
+      bits(s.intact & board.red).length ===
+        alive.length - 1 - Number(storm.shared),
       "red invariant",
     );
-    if (alive.length === 1) {
+    if (storm.shared) {
+      check(alive.length === 2 && inStorm, "shared guardians");
+      const [first, second] = [...alive].sort(
+        (a, b) => s.pos[a] - s.pos[b] || a - b,
+      );
+      s.earned[first] += stake + Math.ceil(s.pot / 2);
+      s.earned[second] += stake + Math.floor(s.pot / 2);
+      s.pot = 0;
+      s.phase = 3;
+    } else if (alive.length === 1) {
       s.earned[alive[0]] += stake + s.pot;
       s.pot = 0;
       s.phase = 3;
     } else if (bits(s.intact & ~board.red).length <= alive.length) s.phase = 2;
-    if (modern)
+    if (modern && !inStorm)
       for (const i of alive) s.credits[i] = Math.min(5, s.credits[i] + 1);
     s.turn++;
     check(
@@ -350,6 +386,7 @@ export function replay(id: PublicKey, v: any, g: any) {
     );
   }
   if (modern) {
+    if (v3) storm.finished(g.state);
     const end = viewV2(g.state);
     ensure(
       same(end.hands, hands) &&
@@ -385,7 +422,8 @@ export function replay(id: PublicKey, v: any, g: any) {
   return {
     vault: id.toBase58(),
     turns,
-    champion: bits(s.alive)[0],
+    champion: storm.shared ? null : bits(s.alive)[0],
+    champions: bits(s.alive),
     lamports: s.earned,
     unclaimed: outstanding,
     board: board.colors.map((c) => ["grey", "red", "green"][c]),
@@ -394,10 +432,18 @@ export function replay(id: PublicKey, v: any, g: any) {
 }
 export async function verify(conn: Connection, id: PublicKey) {
   const accountInfo = await conn.getAccountInfo(id);
-  const program = accountInfo?.owner.equals(LEGACY) ? LEGACY : PROGRAM;
+  const program = accountInfo?.owner.equals(V4)
+    ? V4
+    : accountInfo?.owner.equals(V3)
+      ? V3
+      : accountInfo?.owner.equals(LEGACY)
+        ? LEGACY
+        : PROGRAM;
   const [v, g] = await Promise.all([
     account(conn, id, "Vault", program),
     account(conn, arenaOf(id, program), "Arena", program),
   ]);
+  if (program.equals(V4))
+    ensure(v.version === 4 && g.version === 4, "Wrong release");
   return replay(id, v, g);
 }

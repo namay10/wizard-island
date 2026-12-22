@@ -23,6 +23,7 @@ async function deal(page: Page, seed: number, reduced = true) {
   );
 }
 async function start(page: Page) {
+  await page.addInitScript(() => localStorage.setItem("wi:story", "seen"));
   await page.goto("/");
   await page.getByRole("button", { name: "Start practice" }).click();
   await expect(page.locator("main")).toHaveClass(/space/);
@@ -106,7 +107,7 @@ test("camera controls, keyboard input and private Radar across a flight", async 
   await expect(page.locator(".countdown")).toContainText("Round 2 in");
   await expect(tile.first()).toBeDisabled();
   await expect(page.locator("main")).toHaveAttribute("data-act", "flight");
-  await expect(page.locator(".proclamation")).toContainText("Round 2");
+  await expect(page.locator(".recap .nextRound")).toContainText("Round 2");
   await expect(grid).not.toHaveAttribute("data-pose", custom!);
   await expect(tile.first()).toBeDisabled();
   await page.locator('main[data-act="play"]').waitFor();
@@ -286,12 +287,19 @@ test("WebGL context loss keeps the current choices", async ({ page }) => {
   await expect(button(page, "Lock in")).toBeEnabled();
 });
 
-for (const [version, match] of [
+for (const [version, match, refund] of [
   [1, "8iutWQPiF6fcyhZHSPQFskJc3fzbFPnrsC2HGjk7AUW7"],
   [2, "9NZp31WVCmQN4QfRWh3wc4mTgNfzsbBzzjrvh7eMrkt7"],
+  [3, "Eky5GuUT7mZRd3GQmBw574vnU96tZ3bb8bmTBZioQWAT"],
+  [4, "Bhzk8CJZoMAoy85gVxtMEVVZ45GZDjphKVUemNebogvm"],
+  [4, "8n5z4SCPnedDC35We7pb8EQure6xC6x3ja4YEd3pnmd3", true],
 ] as const)
   test(
-    "Devnet v" + version + " replay verifies and skips the practice invitation",
+    refund
+      ? "Devnet v4 closed refunds offer a way back to the lobby"
+      : "Devnet v" +
+          version +
+          " replay verifies and skips the practice invitation",
     async ({ page }) => {
       const { readFileSync } = await import("node:fs");
 
@@ -299,12 +307,53 @@ for (const [version, match] of [
         readFileSync("../../tests/fixtures/" + match + ".json", "utf8"),
       );
       const owner =
-        version === 1
-          ? "66EmNgjmUQfFXUcrygHDKehHVfUpGnQXK4fMk7wveFzF"
-          : JSON.parse(readFileSync("../../packages/sdk/src/idl.json", "utf8"))
-              .address;
+        version === 4
+          ? "73Qwxu78Hef56gR6yoFfzrBUyu8rWviFQBQcu3e2g8un"
+          : version === 3
+            ? "A3k2aBuhVmJTxRY5euwoCWFLFMErRNdfdbWa313AqBzG"
+            : version === 1
+              ? "66EmNgjmUQfFXUcrygHDKehHVfUpGnQXK4fMk7wveFzF"
+              : JSON.parse(
+                  readFileSync("../../packages/sdk/src/idl.json", "utf8"),
+                ).address;
       await page.route("https://rpc.magicblock.app/**", async (route) => {
         const { method, params, id } = route.request().postDataJSON();
+        if (method === "getProgramAccounts") {
+          return route.fulfill({ json: { jsonrpc: "2.0", id, result: [] } });
+        }
+        if (method === "getMultipleAccounts") {
+          const v4 = "73Qwxu78Hef56gR6yoFfzrBUyu8rWviFQBQcu3e2g8un";
+          expect(params[0]).toEqual([
+            v4,
+            "6L1g9zUr1DaTciygtAZv5V3PMYoTKwpup29jHBenmkSt",
+          ]);
+          const config = Buffer.alloc(64);
+          const idl = JSON.parse(
+            readFileSync("../../packages/sdk/src/idl.json", "utf8"),
+          );
+          Buffer.from(
+            idl.accounts.find((a: { name: string }) => a.name === "GameConfig")
+              .discriminator,
+          ).copy(config);
+          config[8] = 4;
+          config.writeBigUInt64LE(10000000n, 41);
+          return route.fulfill({
+            json: {
+              jsonrpc: "2.0",
+              id,
+              result: {
+                context: { slot: 1 },
+                value: [true, false].map((executable) => ({
+                  data: [executable ? "" : config.toString("base64"), "base64"],
+                  owner: v4,
+                  lamports: 1,
+                  executable,
+                  rentEpoch: 1,
+                })),
+              },
+            },
+          });
+        }
         expect(method).toBe("getAccountInfo");
         const data = params[0] === match ? fixture.vault : fixture.arena;
         await route.fulfill({
@@ -325,11 +374,45 @@ for (const [version, match] of [
         });
       });
       await page.goto("/#" + match);
+      await expect(
+        page.getByText("Last Curse · v4", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByText(/Classic · v2|Collapse trial · v3|New match rules/),
+      ).toHaveCount(0);
+      await expect(page.getByText("Checking Devnet…")).toHaveCount(0);
+      await expect(page.locator(".devnet [role=alert]")).toHaveCount(0);
       await button(page, "Watch match").click();
+      if (refund) {
+        const panel = page.locator(".waiting");
+        await expect(panel).toContainText("Refunds complete");
+        await expect(panel).toContainText("6 of 6 refunds claimed");
+        await expect(button(page, "Copy match link")).toHaveCount(0);
+        await button(page, "Back to Devnet").click();
+        await expect(page.getByLabel("Spectator match address")).toHaveValue(
+          "",
+        );
+        return;
+      }
       await button(page, "Verify replay").click();
       await expect(page.locator(".results")).toContainText("Verified");
       await expect(page.locator(".tile.color1")).toHaveCount(5);
       await expect(page.locator(".tile.color2")).toHaveCount(4);
+      if (version === 4) {
+        await expect(page.locator(".results")).toContainText(
+          "Verified 5 turns · Rules 4",
+        );
+        await button(page, "Turn history").click();
+        const history = page.getByRole("dialog");
+        await expect(history).toContainText("Excalibur (rune 2)");
+        await expect(history).toContainText("retreated · B4 → C4");
+      }
+      if (version === 3) {
+        await button(page, "Turn history").click();
+        const history = page.getByRole("dialog");
+        await expect(history).toContainText("Red wave 1 from B4");
+        await expect(history).toContainText("Red wave 2 from D4");
+      }
     },
   );
 
@@ -392,19 +475,37 @@ test("five-turn Practice record reaches collapse, allows hovering over holes and
     await expect(page.locator("main")).not.toHaveClass(/revealing/);
   }
   await expect(page.locator(".intro")).toContainText("Collapse");
-  // B1 is a hole with only Hold in range. C1 can reach an intact target.
-  await tile.nth(1).click();
-  await expect(page.locator(".tile.legal")).toHaveCount(0);
-  await expect(page.locator(".instruction")).toContainText("Hold or clear");
+  const still = async (name: string) => {
+    if (process.env.WI_STILLS)
+      await page.screenshot({
+        path: process.env.WI_STILLS + "/after-" + name + ".jpg",
+        quality: 90,
+      });
+  };
+  await expect(page.locator("main")).toHaveAttribute("data-step", "8");
+  await expect(tile.nth(1)).toBeDisabled();
+  await expect(tile.nth(12)).toBeEnabled();
+  await still("move");
+  await button(page, "Clues & rules").click();
+  await expect(page.getByRole("dialog")).toContainText("The owl discarded");
+  await page.keyboard.press("Escape");
+  await tile.nth(12).click();
+  await still("edge");
+  await button(page, "Lock move").click();
+  await expect(page.locator("main")).toHaveAttribute("data-step", "9");
+  await expect(page.locator(".spent.legal")).toHaveCount(0);
   await button(page, "Hold · 1 credit").click();
   await expect(button(page, "Lock hold")).toBeEnabled();
+  await still("hold");
   await button(page, "Clear").click();
-  await tile.nth(2).click();
-  await expect(page.locator(".spent.legal")).toHaveCount(0);
-  await expect(page.locator(".tile.legal").first()).toBeVisible();
-  await button(page, "Clear").click();
-  await expire();
-  await expect(page.locator(".recap .loss").first()).toContainText("red wave");
+  await tile.nth(14).click();
+  await expect(page.locator(".forecast")).toContainText("Ember is closest");
+  await still("attack");
+  await button(page, "Lock smash").click();
+  await expect(page.locator(".recap .loss").first()).toContainText(
+    "Red wave 1 from E3",
+  );
+  await still("wave");
   await expect(page.locator(".results h2")).toHaveText("Elio wins");
   await expect(page.locator(".victoryPose")).toBeVisible();
   await expect(page.locator(".roundLabel")).toHaveText("Victory");
@@ -438,9 +539,19 @@ test("Excalibur tie, rune reveal and independent credit balance", async ({
   await tile.nth(7).click();
   await button(page, "Lock in").click();
   await expect(page.locator(".duelPanel")).toContainText("C2 is contested");
+  if (process.env.WI_STILLS)
+    await page.screenshot({
+      path: process.env.WI_STILLS + "/decision.jpg",
+      quality: 94,
+    });
   await page.keyboard.press("e");
   await expect(page.locator(".bladeCard")).toHaveCount(5);
   await expect(page.locator(".bladeCard:disabled")).toHaveCount(0);
+  if (process.env.WI_STILLS)
+    await page.screenshot({
+      path: process.env.WI_STILLS + "/swords.jpg",
+      quality: 94,
+    });
   await button(page, "Excalibur, power 5").click();
   await expect(page.locator(".duelPanel")).toContainText("Highest swords tied");
   await expect(page.locator(".runeDraw")).toHaveCount(2);

@@ -141,7 +141,72 @@ function joint(
   return { group, origin };
 }
 
-export function createLyra(atlas: T.Texture, pose: number) {
+// Lower jaw hinge just below the ear. The upper lip and cheekbones stay
+// fixed, with a soft transition through the corners of the mouth.
+function rigJaw(face: T.Mesh, origin: T.Vector3, pose: number) {
+  const [lx, ly, rx, ry, , , mx, my] = features[pose];
+  const hinge = local(278, 245, 35).sub(origin);
+  const g = face.geometry;
+  const base = g.getAttribute("position");
+  const delta = new T.BufferAttribute(new Float32Array(base.count * 3), 3);
+  const p = new T.Vector3(),
+    shifted = new T.Vector3();
+  const axis = new T.Vector3(1, (ly - ry) / (rx - lx), -0.24).normalize();
+  for (let i = 0; i < base.count; i++) {
+    p.fromBufferAttribute(base, i);
+    const x = p.x + origin.x + side / 2 - mx;
+    const y = side / 2 - p.y - origin.y - my - (x * (ry - ly)) / (rx - lx);
+    const weight =
+      T.MathUtils.smoothstep(y, -3, 7) *
+      T.MathUtils.smoothstep(p.z + origin.z, 28, 96) *
+      (1 - T.MathUtils.smoothstep(Math.abs(x), 12, 74));
+    shifted
+      .copy(p)
+      .sub(hinge)
+      .applyAxisAngle(axis, 0.059 * weight)
+      .add(hinge)
+      .sub(p);
+    delta.setXYZ(i, shifted.x, shifted.y, shifted.z);
+  }
+  g.morphTargetsRelative = true;
+  g.morphAttributes.position = [delta];
+  face.updateMorphTargets();
+}
+
+// Time, emphasis and length of the vowel beats for each of Lyra's lines.
+const vowels = [
+  [0.31, 0.82, 0.12],
+  [0.55, 0.48, 0.084],
+  [0.85, 0.95, 0.15],
+  [1.28, 0.39, 0.075],
+  [1.54, 0.98, 0.135],
+  [1.8, 0.4, 0.095],
+  [2.3, 0.89, 0.125],
+  [2.62, 0.68, 0.11],
+  [2.85, 0.38, 0.09],
+  [3.1, 0.59, 0.08],
+  [3.36, 0.72, 0.12],
+  [3.58, 0.4, 0.07],
+  [3.74, 0.28, 0.064],
+  [4.02, 0.97, 0.15],
+  [4.62, 0.85, 0.11],
+  [4.86, 0.5, 0.088],
+  [5.13, 0.97, 0.14],
+  [5.63, 0.66, 0.115],
+  [5.91, 0.47, 0.1],
+  [6.26, 0.91, 0.17],
+];
+function jawMotion(t: number) {
+  return vowels.reduce(
+    (amount, [at, weight, width]) =>
+      amount + weight * Math.exp(-(((t - at) / width) ** 2)),
+    0,
+  );
+}
+
+export const castTime = 5.08;
+
+export function createLyra(atlas: T.Texture, pose: number, closeUp = false) {
   const model = new T.Group();
   model.name = "Lyra";
   const root = { group: new T.Group(), origin: new T.Vector3() };
@@ -189,14 +254,16 @@ export function createLyra(atlas: T.Texture, pose: number) {
     "Bodice",
     [
       [269, 253, 354, -27, 25],
-      [315, 216, 372, -26, 66],
+      [315, 216, closeUp ? 361 : 372, -26, 66],
       [354, 190, 380, -16, 85],
       [377, 157, 447, -4, 92],
-      [412, 136, 495, 8, 111],
-      [480, 110, 555, 13, 128],
-      [535, 88, 593, 4, 135],
-      [583, 70, 606, -9, 129],
-      [625, 45, 611, -15, 126],
+      // In the close-up the arm swings clear of the bodice. Keep the
+      // forearm's portion of the atlas exclusively on its own moving mesh.
+      [412, 136, closeUp ? 467 : 495, 8, 111],
+      [480, 110, closeUp ? 487 : 555, 13, 128],
+      [535, 88, closeUp ? 483 : 593, 4, 135],
+      [583, 70, closeUp ? 483 : 606, -9, 129],
+      [625, 45, closeUp ? 481 : 611, -15, 126],
     ],
     (x, y) =>
       9 * bell((x - 369) / 65, (y - 402) / 40) -
@@ -265,7 +332,7 @@ export function createLyra(atlas: T.Texture, pose: number) {
     [186, 135, 200, -51, 54],
   ]);
   const chin = features[pose][8];
-  part(
+  const face = part(
     head,
     "Face",
     [
@@ -282,8 +349,9 @@ export function createLyra(atlas: T.Texture, pose: number) {
       [chin + 2, 348, 358, 59, 5],
     ],
     planes(pose),
-    88,
+    closeUp ? 144 : 88,
   );
+  if (closeUp) rigJaw(face, head.origin, pose);
   part(ear, "Pointed ear", [
     [207, 169, 179, 66, 2],
     [213, 177, 212, 64, 10],
@@ -301,16 +369,26 @@ export function createLyra(atlas: T.Texture, pose: number) {
     [359, 387, 422, -8, 7],
     [376, 393, 403, -12, 4],
   ]);
-  part(arm, "Raised forearm", [
-    [397, 508, 552, 111, 15],
-    [430, 507, 565, 111, 25],
-    [480, 496, 563, 115, 31],
-    [538, 489, 563, 118, 39],
-    [619, 512, 566, 116, 34],
+  const forearm = part(arm, "Raised forearm", [
+    [397, 508, closeUp ? 539 : 552, 111, 15],
+    [430, 507, closeUp ? 554 : 565, 111, 25],
+    [480, closeUp ? 508 : 496, closeUp ? 558 : 563, 115, 31],
+    [538, closeUp ? 504 : 489, 563, 118, 39],
+    [619, closeUp ? 517 : 512, 566, 116, 34],
   ]);
+  if (closeUp) {
+    // In the atlas the resting wrist touches the embroidered cloak.
+    // Sample the inside of the arm all the way around its moving contour.
+    const uv = forearm.geometry.getAttribute("uv");
+    for (let i = 0; i < uv.count; i++) {
+      const u = uv.getX(i) * 2 * side - (pose % 2) * side;
+      const inside = T.MathUtils.mapLinear(u, 496, 566, 517, 552);
+      uv.setX(i, ((pose % 2) + inside / side) / 2);
+    }
+  }
   part(hand, "Palm", [
-    [309, 497, 518, 116, 8],
-    [329, 464, 545, 124, 24],
+    [309, closeUp ? 484 : 497, 518, 116, 8],
+    [329, closeUp ? 471 : 464, 545, 124, 24],
     [353, 464, 561, 128, 33],
     [386, 478, 561, 127, 32],
     [414, 493, 561, 117, 25],
@@ -383,9 +461,47 @@ export function createLyra(atlas: T.Texture, pose: number) {
     magic.animate(t, focus);
     return !!atlas.image;
   }
+  // A deterministic performance for the prologue. Sample the same pose at
+  // the handoff frame even if the browser dropped frames before the cast.
+  function perform(t: number) {
+    const ease = (from: number, to: number) =>
+      T.MathUtils.smoothstep(t, from, to);
+    const turn = ease(0.25, 1.55);
+    const flinch = ease(1.8, 2.38) - ease(2.38, 3.47);
+    const cast = ease(4.45, 5.22);
+    const reach = ease(3.2, 4.35) - cast;
+    const follow = ease(5.3, 6.8);
+    const sway = Math.sin(t * 1.9);
+    chest.group.position.y = side / 2 - 587 + 4 * sway + 7 * reach;
+    chest.group.rotation.set(
+      0.019 * sway,
+      0.029 * (1 - turn),
+      0.022 * (turn - cast),
+    );
+    head.group.rotation.set(
+      -0.045 + 0.061 * turn + 0.063 * flinch - 0.054 * cast + 0.019 * sway,
+      0.073 - 0.139 * turn + 0.093 * reach + 0.08 * cast,
+      -0.073 + 0.128 * turn - 0.055 * flinch - 0.086 * cast + 0.026 * sway,
+    );
+    hair.group.rotation.z = 0.034 * Math.sin(t * 2.1 - 0.4) - 0.04 * reach;
+    cape.group.rotation.z = -0.034 * Math.sin(t * 1.9 - 0.64) + 0.034 * cast;
+    sleeve.group.rotation.z = -0.02 * Math.sin(t * 1.9 - 0.25);
+    arm.group.rotation.z =
+      -0.17 + 0.13 * turn + 0.06 * reach - 0.27 * cast + 0.12 * follow;
+    hand.group.rotation.z =
+      -0.09 + 0.15 * turn - 0.055 * flinch + 0.1 * reach - 0.31 * cast;
+    digit.group.rotation.z = 0.05 * sway - 0.05 * cast;
+    blink?.advance(t + (t < 3 ? 1.14 : 2.94));
+    if (face.morphTargetInfluences)
+      face.morphTargetInfluences[0] = jawMotion(t);
+    magic.animate(t, reach);
+    magic.star.visible = t < castTime;
+    return magic.star;
+  }
   return {
     model,
     advance,
+    perform,
     dispose() {
       const geometry = new Set<T.BufferGeometry>();
       model.traverse((o) => {
@@ -512,6 +628,7 @@ function conjure(digit: Joint, ear: Joint, hair: Joint) {
   }
   return {
     animate,
+    star,
     dispose() {
       core.dispose();
       gold.dispose();

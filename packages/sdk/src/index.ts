@@ -1,3 +1,4 @@
+import { VIEW3 } from "./collapse.ts";
 import { viewV2 } from "./v2.ts";
 import { BorshCoder, type Idl } from "@coral-xyz/anchor";
 import * as anchor from "@coral-xyz/anchor";
@@ -30,6 +31,8 @@ export type Wallet =
       signTransaction(tx: Transaction): Promise<Transaction>;
     };
 import idl from "./idl.json" with { type: "json" };
+export const V4 = new PublicKey("73Qwxu78Hef56gR6yoFfzrBUyu8rWviFQBQcu3e2g8un");
+export const V3 = new PublicKey("A3k2aBuhVmJTxRY5euwoCWFLFMErRNdfdbWa313AqBzG");
 export const LEGACY = new PublicKey(
   "66EmNgjmUQfFXUcrygHDKehHVfUpGnQXK4fMk7wveFzF",
 );
@@ -123,6 +126,7 @@ export function instruction(
   const slot = slotOf(vault, args.index ?? args.seat ?? 6, program);
   const keys: Record<string, PublicKey> = {
     payer,
+    owner_program: program,
     vault,
     arena,
     board: slotOf(vault, 6, program),
@@ -154,7 +158,10 @@ export function instruction(
   });
   const data = coder.instruction.encode(
     name,
-    name === "create_match" || name === "create_v2"
+    name === "create_match" ||
+      name === "create_v2" ||
+      name === "create_v3" ||
+      name === "create_v4"
       ? {
           nonce: new (anchor.BN ?? Reflect.get(anchor, "default").BN)(
             args.nonce.toString(),
@@ -203,7 +210,7 @@ export function moves(
     );
 }
 export function state(data: Uint8Array) {
-  if (data.length !== 76 && data.length !== 125)
+  if (data.length !== 76 && data.length !== 125 && data.length !== VIEW3)
     throw Error("Invalid game state");
   const b = Buffer.from(data);
   return {
@@ -251,14 +258,24 @@ export async function send(
   const signed =
     "signTransaction" in wallet ? await wallet.signTransaction(tx) : tx;
   if ("secretKey" in wallet) signed.sign(wallet);
-  const sig = await conn.sendRawTransaction(signed.serialize(), {
+  const bytes = signed.serialize();
+  const sig = await conn.sendRawTransaction(bytes, {
     preflightCommitment: "confirmed",
     maxRetries: 3,
   });
+  // A relay can accept a packet without a validator seeing it. Retry only
+  // the identical signed bytes on the same L1 connection, never re-sign.
+  const layerOne =
+    conn.rpcEndpoint === DEVNET || conn.rpcEndpoint === DEVNET + "/";
   for (let i = 0; i < 60; i++) {
     const status = (await conn.getSignatureStatuses([sig])).value[0];
     if (status?.err) throw Error(sig + " failed " + JSON.stringify(status.err));
     if (status && status.confirmationStatus !== "processed") return sig;
+    if (!status && layerOne && [4, 12, 24].includes(i)) {
+      await conn
+        .sendRawTransaction(bytes, { skipPreflight: true, maxRetries: 3 })
+        .catch(() => {});
+    }
     await sleep(400);
   }
   throw Error("Check confirmation before retrying " + sig);
@@ -394,7 +411,13 @@ export class Client {
   }
   async lobby() {
     const info = await this.base.getAccountInfo(this.vault);
-    if (!info || (!info.owner.equals(PROGRAM) && !info.owner.equals(LEGACY)))
+    if (
+      !info ||
+      (!info.owner.equals(PROGRAM) &&
+        !info.owner.equals(LEGACY) &&
+        !info.owner.equals(V3) &&
+        !info.owner.equals(V4))
+    )
       throw Error("Unknown Wizard Island lobby");
     this.program = info.owner;
     return coder.accounts.decode("Vault", info.data) as any;
@@ -437,7 +460,7 @@ export class Client {
       state: g.state.length ? state(g.state) : null,
       radar: pocket?.radar.length ? radar(pocket.radar) : null,
       arcana:
-        g.version === 2 && g.state.length
+        g.version >= 2 && g.state.length
           ? viewV2(g.state, pocket?.turn === g.turn ? pocket.action : undefined)
           : null,
       action: pocket?.turn === g.turn ? [...pocket.action] : null,

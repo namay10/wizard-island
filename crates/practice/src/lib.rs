@@ -16,7 +16,8 @@ struct Practice {
     landing: Landing,
     hands: [u8; 6],
     credits: [u8; 6],
-    bytes: [u8; 384],
+    storm: collapse::Storm,
+    bytes: [u8; 704],
     random: u32,
 }
 impl Practice {
@@ -28,7 +29,8 @@ impl Practice {
             landing: Landing::default(),
             hands: [FULL_HAND; 6],
             credits: [arcana::STARTING_CREDITS; 6],
-            bytes: [0; 384],
+            storm: collapse::Storm::default(),
+            bytes: [0; 704],
             random: 1,
         }
     }

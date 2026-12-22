@@ -19,8 +19,21 @@ use ephemeral_rollups_sdk::{
     },
 };
 use game_engine as engine;
+#[cfg(all(feature = "devnet-v3", feature = "devnet-v4"))]
+compile_error!("Select a single Devnet deployment");
+#[cfg(feature = "devnet-v4")]
+declare_id!("73Qwxu78Hef56gR6yoFfzrBUyu8rWviFQBQcu3e2g8un");
+#[cfg(not(any(feature = "devnet-v3", feature = "devnet-v4")))]
 declare_id!("22MbfTzAfm39JFeTzwWiCCC2dH9Dg59dFeu9hePVcQnL");
+#[cfg(feature = "devnet-v3")]
+declare_id!("A3k2aBuhVmJTxRY5euwoCWFLFMErRNdfdbWa313AqBzG");
 const TEE: Pubkey = pubkey!("MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo");
+const CONFIG_VERSION: u8 = if cfg!(feature = "devnet-v4") {
+    4
+} else {
+    engine::RULES
+};
+const DEMO_TIES: bool = !cfg!(feature = "devnet-v4");
 const LOBBY: u8 = 0;
 const LOCKED: u8 = 1;
 const REQUESTED: u8 = 2;
@@ -43,10 +56,10 @@ pub mod wizard_island {
     use super::*;
     pub fn initialize_config(ctx: Context<InitConfig>) -> Result<()> {
         ctx.accounts.config.set_inner(GameConfig {
-            version: engine::RULES,
+            version: CONFIG_VERSION,
             validator: TEE,
             stake: STAKE,
-            demo_ties: true,
+            demo_ties: DEMO_TIES,
         });
         Ok(())
     }
@@ -55,9 +68,15 @@ pub mod wizard_island {
         let v = &mut a.vault;
         v.creator = a.payer.key();
         v.nonce = nonce;
-        if v.version != 2 {
+        // Only the explicit create_v4 instruction may initialize this release.
+        #[cfg(feature = "devnet-v4")]
+        require!(v.version == 4, Fault::Phase);
+        if !matches!(v.version, 2..=4) {
             v.version = a.config.version;
         }
+        // A trial vault must always be replayable under the v3 program ID.
+        #[cfg(feature = "devnet-v3")]
+        require!(v.version == 3, Fault::Phase);
         v.deadline = after(300)?;
         a.arena.vault = v.key();
         a.arena.version = v.version;
@@ -73,6 +92,14 @@ pub mod wizard_island {
     }
     pub fn create_v2(ctx: Context<CreateMatch>, nonce: u64) -> Result<()> {
         ctx.accounts.vault.version = 2;
+        create_match(ctx, nonce)
+    }
+    pub fn create_v3(ctx: Context<CreateMatch>, nonce: u64) -> Result<()> {
+        ctx.accounts.vault.version = 3;
+        create_match(ctx, nonce)
+    }
+    pub fn create_v4(ctx: Context<CreateMatch>, nonce: u64) -> Result<()> {
+        ctx.accounts.vault.version = 4;
         create_match(ctx, nonce)
     }
     pub fn play_v2(
@@ -263,7 +290,7 @@ pub mod wizard_island {
         g.phase = LAND;
         g.turn = 1;
         g.deadline = after(30)?;
-        if g.version == 2 {
+        if matches!(g.version, 2..=4) {
             v2::start(a, &b)?;
         }
         emit!(BoardReady {
@@ -405,7 +432,8 @@ pub mod wizard_island {
         let s: State = decode(&g.state[..76])?;
         require!(
             s.phase == DONE
-                && s.alive.count_ones() == 1
+                && (s.alive.count_ones() == 1
+                    || (g.version == 4 && s.alive.count_ones() == 2 && s.pot == 0))
                 && s.earned.iter().try_fold(0u64, |a, x| a.checked_add(*x)) == Some(v.liability),
             Fault::Funds
         );

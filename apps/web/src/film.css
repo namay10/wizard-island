@@ -1,0 +1,632 @@
+/* Stable 16:9 composition, with extra sky above and below on taller screens. */
+.cinematic {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  z-index: 80;
+  color: #fff3d9;
+  background: #160f1d url(/story/home.jpg) center/cover;
+  overflow: hidden;
+  animation: filmIn 0.54s both;
+}
+.cinematic.prologue {
+  background: #211223;
+}
+.cinematic:before,
+.cinematic:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.cinematic:before {
+  backdrop-filter: blur(20px);
+  background: #1b0b1abb;
+}
+.cinematic:after {
+  background:
+    linear-gradient(
+      #14071c36,
+      transparent 13%,
+      transparent 60%,
+      #140a1a77 78%,
+      #100817ec
+    ),
+    radial-gradient(ellipse at 50% 32%, transparent 53%, #1809205e 100%);
+}
+.sceneArt {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(100vw, 198vh);
+  aspect-ratio: 16/9;
+  transform: translate(-50%, -50%);
+}
+.sceneArt canvas,
+.storyFallback,
+.castlePlate {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.prologue .sceneArt {
+  width: clamp(100vw, 177.778vh, 112vw);
+}
+.prologue .sceneArt:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse, #fff8e9 8%, #ffce8f 60%, #db8694);
+  opacity: 0;
+  animation: spellArrival var(--screen-time) both;
+}
+.prologue .sceneArt:not(:has(canvas[data-ready])):after {
+  visibility: hidden;
+}
+@keyframes spellArrival {
+  0%,
+  90% {
+    opacity: 0;
+  }
+  96%,
+  100% {
+    opacity: 1;
+  }
+}
+.storyFallback {
+  background: url(/story/lyra-call.jpg) center/cover;
+  animation: filmIn 0.3s 0.28s both;
+}
+.prologue canvas {
+  opacity: 0;
+}
+.prologue canvas[data-ready] {
+  opacity: 1;
+  transition: opacity 0.22s;
+}
+.castlePlate {
+  background: url(/story/home.jpg) center/cover;
+  animation: firstLight 6.5s both;
+}
+.sceneControls {
+  position: absolute;
+  top: 3vh;
+  right: 2.4vw;
+  display: flex;
+  gap: 0.6rem;
+  z-index: 2;
+}
+.sceneControls button {
+  border: 1px solid #ffe5b86b;
+  background: #1c101eb0;
+  border-radius: 2rem;
+  font: 1.05rem var(--serif);
+  padding: 0 1.1rem;
+  height: 2.7rem;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: #fff1da;
+}
+.sceneControls .filmSound {
+  width: 2.7rem;
+  justify-content: center;
+  padding: 0;
+}
+.sceneControls button:hover {
+  background: #442439;
+}
+.skipStory:focus:not(:focus-visible) {
+  outline: none;
+}
+.storyCaption {
+  position: absolute;
+  left: 6vw;
+  right: 6vw;
+  bottom: 5.5vh;
+  text-shadow: 0 2px 10px #0c0309;
+  text-align: center;
+  z-index: 1;
+}
+.verse {
+  animation: subtitleIn 0.44s both;
+}
+.verse p {
+  font: 400 clamp(22px, min(2.2vw, 3.95vh), 56px)/1.25 var(--serif);
+  text-wrap: balance;
+  margin: 0.4rem auto 0;
+}
+.verse span,
+.returnReport article small,
+.awakeningLine span {
+  color: #ffda95;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  font-size: 0.88rem;
+}
+.verse span:before,
+.verse span:after {
+  content: "";
+  display: inline-block;
+  width: 3em;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #ffca70);
+  margin: 0 0.8em 0.32em;
+}
+.verse span:after {
+  transform: rotate(180deg);
+}
+.filmTime {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  height: 2px;
+  background: #ffd186;
+  transform-origin: left;
+  animation: filmMeter linear both;
+}
+.guardianSprite {
+  position: absolute;
+  top: 24.5%;
+  width: 36.5%;
+  aspect-ratio: 1;
+  background: url(/story/guardians.png) no-repeat;
+  background-size: 300% 200%;
+  mask-image: linear-gradient(#000 74%, transparent 98%);
+  filter: drop-shadow(0 5px 28px #130a2090);
+  animation: guardianReveal 1.25s both;
+}
+.guardianSprite.hero0 {
+  left: -3.7%;
+}
+.guardianSprite.hero1 {
+  right: -3.7%;
+  transform: scaleX(-1);
+  animation-delay: 0.3s;
+}
+.coronation {
+  animation: coronationIn 0.9s both;
+  margin-bottom: 2.4vh;
+  color: #ffe6a9;
+}
+.coronation h1 {
+  font:
+    500 min(6.7vw, 10vh)/1.05 Cinzel,
+    var(--serif);
+  letter-spacing: 0.03em;
+  color: #fff1cf;
+}
+.coronation p {
+  font: normal 1.65rem/1.35 var(--serif);
+  padding: 0.25rem 0;
+}
+.restoration.late .verse p {
+  font: italic 1.27rem var(--serif);
+}
+.restoration.late .verse span {
+  display: none;
+}
+.restoration.late:after {
+  background: linear-gradient(transparent 49%, #180d1eb0 75%, #160b1bf7);
+}
+@keyframes filmIn {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes guardianReveal {
+  from {
+    opacity: 0;
+    translate: 0 2.5%;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@keyframes firstLight {
+  0% {
+    filter: brightness(0.4) saturate(0.72) hue-rotate(-15deg);
+  }
+  74% {
+    filter: brightness(1.17);
+  }
+  100% {
+    filter: none;
+  }
+}
+@keyframes subtitleIn {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+@keyframes filmMeter {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes coronationIn {
+  from {
+    opacity: 0;
+    letter-spacing: 0.2em;
+    translate: 0 1rem;
+  }
+}
+/* Results and returning tiles share a single deadline. */
+main.revealing :is(.roster, .spellRail, header, footer, .chat) {
+  visibility: hidden;
+  pointer-events: none;
+}
+main .returnReport.recap {
+  background: linear-gradient(
+    90deg,
+    #180d20ed 0%,
+    #23102bac 21%,
+    #24112900 50%
+  );
+  animation: filmIn 0.32s both;
+  backdrop-filter: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  isolation: isolate;
+  overflow: hidden;
+  pointer-events: none;
+}
+main .returnReport.recap article {
+  width: 31vw;
+  max-height: 80vh;
+  margin: 0 0 0 3.6vw;
+  padding: 0.5rem 0.4rem 0.5rem 0;
+  overflow: visible;
+  text-align: left;
+  box-shadow: none;
+  border: none;
+  border-radius: 0;
+  background: none;
+  text-shadow: 0 2px 8px #170813;
+  animation: subtitleIn 0.42s both;
+}
+main .returnReport h2 {
+  font: normal clamp(24px, 2.9vw, 74px)/1.12 var(--serif);
+  margin: 0.42em 0 0.45em;
+  color: #fff4db;
+}
+main .returnReport .loss {
+  background: none;
+  padding: 0.27em 0;
+  gap: 0.84em;
+  margin: 0;
+}
+.returnReport .loss .face {
+  width: 2.5em;
+  height: 2.5em;
+}
+main .returnReport .loss p {
+  color: #ffe4d7;
+  font: italic 1.17rem/1.26 var(--serif);
+}
+main .returnReport div[role] > p {
+  font: 1.23rem/1.3 var(--serif);
+  margin: 0.62em 0;
+  color: #fff3da;
+}
+main .returnReport .creditGain {
+  display: none;
+}
+main .returnReport .countdown {
+  justify-content: flex-start;
+  gap: 0.35em;
+  margin-top: 0.9rem;
+  border: 0;
+  padding: 0.56rem 0 0;
+}
+main .returnReport .countdown span {
+  display: inline;
+  width: auto;
+  aspect-ratio: auto;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  font: italic 1.27rem var(--serif);
+  color: #ffe5a5;
+}
+.returnReport .countdown svg {
+  display: none;
+}
+.returnReport .countdown:before {
+  content: "";
+  display: block;
+  width: 8vw;
+  height: 4px;
+  border-radius: 1rem;
+  margin-right: 0.6rem;
+  box-shadow: 0 0 10px #ffc86459;
+  background: linear-gradient(
+    90deg,
+    #ffce79 calc(var(--remaining) * 100%),
+    #ffeabb36 0
+  );
+}
+.movingMist {
+  position: absolute;
+  inset: -30%;
+  background: url(/clouds.jpg) center/cover;
+  z-index: -1;
+  mask-image: linear-gradient(90deg, transparent 26%, #000 57%);
+  animation: passThrough var(--journey-duration) ease both;
+}
+@keyframes passThrough {
+  0%,
+  76%,
+  100% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.87;
+  }
+  0% {
+    transform: translateY(8%) scale(1);
+  }
+  100% {
+    transform: translateY(-12%) scale(1.32);
+  }
+}
+.awakeningLine,
+.lastTitle {
+  position: fixed;
+  top: 3.4vh;
+  left: 0;
+  right: 0;
+  text-align: center;
+  color: #ffe3a6;
+  font: 500 min(3.3vw, 5.5vh)/1.1 var(--serif);
+  text-shadow: 0 3px 14px #120614;
+}
+.awakeningLine span {
+  display: block;
+  text-transform: none;
+  font: 1.25rem/1.4 var(--serif);
+  letter-spacing: normal;
+  color: #fff4df;
+}
+main.awakens .guide {
+  opacity: 1;
+  visibility: visible;
+  z-index: 9;
+  pointer-events: none;
+  animation: filmIn 0.7s both;
+}
+main.awakens .guide .speech {
+  display: block;
+  width: min(56vw, 32em);
+  max-width: none;
+  text-wrap: balance;
+  bottom: 10%;
+  left: 96%;
+  padding: 0.62em 1em;
+  font: italic 1.7rem/1.22 var(--serif);
+  border: solid #e3b26a98;
+  border-width: 1px 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: linear-gradient(90deg, #210e1eca, #241430db, transparent);
+}
+main.awakens .guide .speech:after {
+  display: none;
+}
+main.awakens .returnReport article {
+  margin-top: -11vh;
+}
+main.awakens .movingMist {
+  opacity: 0.2;
+}
+main.climax .atmosphere,
+main.awakens .atmosphere {
+  background: radial-gradient(ellipse, #aa142647, #250413c9 82%);
+  animation: none;
+}
+main.climax .guide {
+  visibility: hidden;
+}
+main.climax .lastTitle:before,
+.awakeningLine b:before {
+  content: "☾";
+  font-size: 0.78em;
+  margin-right: 0.26em;
+  color: #ffbc66;
+}
+.prediction {
+  border-block: 1px solid #f3c99642;
+  padding: 0.52rem 0;
+  margin: 0.5rem 0;
+  font-size: 0.96em;
+}
+.prediction label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #fdd797;
+  gap: 0.6rem;
+}
+.prediction small {
+  display: block;
+  margin-top: 0.44rem;
+  color: #e6dce3;
+  line-height: 1.35;
+}
+.prediction select {
+  font: inherit;
+  color: #fff2cb;
+  background: #25162f;
+  border: 1px solid #cc9d64;
+  border-radius: 0.43em;
+  padding: 0.35em 0.54em;
+}
+.ignition {
+  color: #ffc1b3;
+  font-size: 0.96em;
+  margin-bottom: 0.5rem;
+}
+.guardianFaces {
+  display: flex;
+  align-items: center;
+}
+.shared .guardianFaces .victoryPose + .victoryPose {
+  margin-left: -1.5rem;
+}
+.won .resultActions {
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.won .resultActions button {
+  white-space: nowrap;
+}
+.reduced .cinematic * {
+  animation: none !important;
+  transition: none !important;
+}
+.reduced .filmTime {
+  display: none;
+}
+@media (max-aspect-ratio: 16/10) {
+  .sceneArt {
+    width: 100vw;
+  }
+}
+@media (max-height: 780px) {
+  main .returnReport .loss p {
+    font-size: 1rem;
+  }
+  .prediction small {
+    font-size: 0.86em;
+  }
+}
+
+.won .panel.results {
+  max-width: min(53vw, 52rem);
+  gap: 1rem;
+  flex-wrap: nowrap;
+  max-height: 36vh;
+}
+.won .panel.results .resultDetails {
+  min-width: 0;
+  gap: 0.38rem;
+}
+.won .panel.results h2 {
+  font-size: 1.37rem;
+  line-height: 1.1;
+}
+.won .panel.results button {
+  padding-inline: 0.68rem;
+}
+.won .panel.results .victoryPose {
+  width: min(10.8vh, 6.8rem);
+}
+.guardianTotals {
+  display: flex;
+  gap: 0.34rem 1.05rem;
+  flex-wrap: wrap;
+  color: #ffe3a1;
+  font-size: 0.9rem;
+}
+.shared .guardianFaces .victoryPose + .victoryPose {
+  margin-left: -0.35rem;
+}
+main.storm:not(.awakens) .guide .speech {
+  bottom: 34%;
+  font-size: 1.07rem;
+  width: 11.45em;
+}
+.forecast:has(.prediction) .lens {
+  height: 6.8em;
+}
+@media (max-height: 780px) {
+  .forecast:has(.prediction) .lens {
+    height: 6.6em;
+  }
+  .forecast:has(.prediction) {
+    font-size: 0.86rem;
+  }
+}
+.welcome .tertiary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0.5rem 0.3rem;
+  max-width: 46%;
+}
+.scenarioHint {
+  color: #ffe7c5;
+  max-width: 33em;
+  line-height: 1.5;
+  font-size: 0.94rem;
+}
+.pastFinales summary {
+  cursor: pointer;
+  font-size: 0.9rem;
+  color: #dcbed0;
+}
+.pastFinales .collapseModes {
+  margin-top: 0.6rem;
+}
+/* Let the live board show through the departing spark on the final beat. */
+.cinematic {
+  animation:
+    filmIn 0.5s both,
+    filmOut 0.52s ease-in calc(var(--screen-time) - 0.52s) forwards;
+}
+@keyframes filmOut {
+  to {
+    opacity: 0;
+  }
+}
+main[data-act="story"] .guide,
+main[data-act="restore"] .guide {
+  visibility: hidden;
+}
+.myPrediction {
+  border: 1px solid #ffddcc;
+  background: #491e40;
+  border-radius: 50%;
+  position: absolute;
+  bottom: 22%;
+  right: 18%;
+  width: 1.45em;
+  height: 1.45em;
+  display: grid;
+  place-items: center;
+  color: #ffdce0;
+  box-shadow: 0 2px 6px #190919;
+  z-index: 4;
+  pointer-events: none;
+}
+.myPrediction svg {
+  width: 1em;
+  height: 1em;
+}
+main.space .tile .myPrediction {
+  inset: calc(var(--py) - var(--lift, 0px)) auto auto var(--px);
+  transform: translate(30%, -50%);
+  font-size: min(1.02rem, calc(var(--seal) * 0.29));
+}
+main.flat .myPrediction {
+  bottom: 6%;
+  right: 6%;
+}
+.beat:not(.waveBeat) small {
+  display: block;
+  font: 1.15rem var(--serif);
+  color: #ffe5ae;
+}
+main.reduced .cinematic {
+  animation: none;
+}

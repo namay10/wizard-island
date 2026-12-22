@@ -1,6 +1,27 @@
 import { expect, test } from "@playwright/test";
 import * as T from "three";
-import { createLyra } from "../src/lyra.ts";
+import { castTime, createLyra } from "../src/lyra.ts";
+
+test("the close-up animates the jaw and releases the light at a reproducible fingertip position", () => {
+  const atlas = new T.Texture();
+  const rig = createLyra(atlas, 2, true);
+  try {
+    const face = rig.model.getObjectByName("Face") as T.Mesh;
+    const tip = (time: number) =>
+      rig.perform(time).getWorldPosition(new T.Vector3());
+    const release = tip(castTime);
+    expect(rig.perform(castTime).visible).toBe(false);
+    expect(rig.perform(castTime - 0.01).visible).toBe(true);
+    expect(tip(0.85).distanceTo(release)).toBeGreaterThan(0.1);
+    expect(face.morphTargetInfluences![0]).toBeGreaterThan(0.8);
+    tip(2.05);
+    expect(face.morphTargetInfluences![0]).toBeLessThan(0.04);
+    expect(tip(castTime).distanceTo(release)).toBeLessThan(1e-6);
+  } finally {
+    rig.dispose();
+    atlas.dispose();
+  }
+});
 
 test("all four Lyra poses have a sculpted face and an articulated fingertip light", () => {
   const atlas = new T.Texture();

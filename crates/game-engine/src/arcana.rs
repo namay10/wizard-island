@@ -451,7 +451,8 @@ impl Match {
     }
     // Do not publish the private power, its target, or its result in a view.
     pub fn view(&self) -> Vec<u8> {
-        let mut v = borsh::to_vec(&self.state).unwrap();
+        let mut v = Vec::with_capacity(220);
+        self.state.serialize(&mut v).unwrap();
         v.extend([self.step, self.required, self.ready]);
         v.extend(self.log.offer);
         v.extend(self.hands);
@@ -469,7 +470,8 @@ impl Match {
         v
     }
     pub fn intel(&self, i: usize) -> Vec<u8> {
-        let mut a = borsh::to_vec(&self.log.spells[i]).unwrap();
+        let mut a = Vec::with_capacity(112);
+        self.log.spells[i].serialize(&mut a).unwrap();
         a.push(self.bloom[i]);
         for j in 0..6 {
             a.push(

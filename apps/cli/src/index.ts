@@ -1,12 +1,11 @@
 import {
   Client,
-  PROGRAM,
+  V4,
   DEVNET,
   NONE,
   deriveVault,
   send,
   account,
-  pda,
   slotOf,
   moves,
   active,
@@ -54,16 +53,28 @@ function secret(c: Client) {
   if (!existsSync(file)) save(file, randomBytes(32));
   return readFileSync(file);
 }
-async function create(wallet: Keypair, modern = false) {
+async function create(wallet: Keypair) {
   const nonce = randomBytes(8).readBigUInt64LE();
-  const c = new Client(wallet, deriveVault(wallet.publicKey, nonce), base);
-  if (!(await base.getAccountInfo(pda("config"))))
-    console.log("Config", await c.l1("initialize_config"));
-  console.log(
-    "Match",
-    String(c.vault),
-    await c.l1(modern ? "create_v2" : "create_match", { nonce }),
+  const c = new Client(
+    wallet,
+    deriveVault(wallet.publicKey, nonce, V4),
+    base,
+    V4,
   );
+  const config = await account(
+    base,
+    PublicKey.findProgramAddressSync([Buffer.from("config")], V4)[0],
+    "GameConfig",
+    V4,
+  );
+  if (
+    config.version !== 4 ||
+    config.demo_ties !== false ||
+    Number(config.stake) !== 10_000_000
+  )
+    throw Error("Last Curse v4 unavailable");
+  console.log("Pending vault", String(c.vault));
+  console.log("Match", String(c.vault), await c.l1("create_v4", { nonce }));
   return c;
 }
 async function until<T>(
@@ -180,14 +191,28 @@ async function playRound(cs: Client[], g: any, keeper: Client) {
         )
           return;
         for (let j = 0; j < 3 && Date.now() < deadline - 250; j++) {
-          const p = await account(
-            await x.er(),
-            slotOf(x.vault, i, x.program),
-            "Pocket",
-            x.program,
+          // These decisions use only public facts. Avoid an extra round trip
+          // during short signal, sword and retreat windows.
+          const p =
+            v.step >= 8 || v.step === 4 || v.step === 6
+              ? undefined
+              : await account(
+                  await x.er(),
+                  slotOf(x.vault, i, x.program),
+                  "Pocket",
+                  x.program,
+                );
+          const own = p?.turn === g.turn ? viewV2(g.state, p.action) : v;
+          const [op, args] = demoMove(
+            s,
+            own,
+            i,
+            process.env.GROUP_BOTS === "1",
           );
-          const own = viewV2(g.state, p.turn === g.turn ? p.action : undefined);
-          const [op, args] = demoMove(s, own, i);
+          if (g.version === 4 && v.step === 8) {
+            const available = intactTiles(s.intact);
+            args.push(available[(s.turn + i) % available.length]);
+          }
           let sig: string;
           try {
             sig = await x.moveV2(i, s.turn, v.step, op, args);
@@ -205,6 +230,34 @@ async function playRound(cs: Client[], g: any, keeper: Client) {
             }
             await sleep(450);
             continue;
+          }
+          if (
+            g.version >= 3 &&
+            (v.step === 8 || v.step === 10) &&
+            i === seats.find((j) => active(v.required, j))
+          ) {
+            const resumed = await new Client(
+              x.wallet,
+              x.vault,
+              x.base,
+            ).resume();
+            if (
+              resumed.seat !== i ||
+              resumed.turn !== s.turn ||
+              resumed.arcana?.step !== v.step ||
+              resumed.arcana.storm?.choice !== args[0] ||
+              (g.version === 4 &&
+                v.step === 8 &&
+                resumed.arcana.ranking[0] !== args[1]) ||
+              !active(resumed.locked, i)
+            ) {
+              throw Error("Private Collapse reconnect mismatch");
+            }
+            console.log(
+              "Fresh connection restored the locked decision",
+              s.turn,
+              v.step,
+            );
           }
           if (op === 9 && i === 0 && s.turn === 1) {
             const resumed = await new Client(
@@ -249,17 +302,18 @@ async function playRound(cs: Client[], g: any, keeper: Client) {
   } else console.log("Advance", await er.advanceV2(s.turn, v.step));
   return er.game();
 }
-async function demo(previous?: string, refund = false, modern = false) {
+async function demo(previous?: string, refund = false) {
   const sponsor = signer(),
     wallets = seats.map(localKey);
   const c = previous
     ? new Client(sponsor, new PublicKey(previous), base)
-    : await create(sponsor, modern);
+    : await create(sponsor);
   writeFileSync(dir + "/latest", String(c.vault), { mode: 0o600 });
   const cs = wallets.map((w) => new Client(w, c.vault, base));
   let v = await c.lobby();
   for (const x of cs) x.program = c.program;
-  if (modern && v.version !== 2) throw Error("Expected a v2 match");
+  if (v.version !== 4 || !c.program.equals(V4))
+    throw Error("Unexpected rules version");
   if (
     v.stage < 4 &&
     !(v.stage === 0 && v.count === 6) &&
@@ -339,7 +393,7 @@ async function demo(previous?: string, refund = false, modern = false) {
       g = await er.game();
     }
     while (g.phase === 1 || g.phase === 2) {
-      if (g.version === 2) {
+      if (g.version >= 2) {
         g = await playRound(cs, g, c);
         continue;
       }
@@ -454,7 +508,7 @@ async function main() {
   const [cmd, id, ...args] = process.argv.slice(2);
   if (!cmd || cmd === "help") {
     console.log(
-      "demo-v2 [PDA] | create-v2 | spell KIND TILE... | declare bless|curse | pin TILE... | respond retreat|duel|TILE|POWER | demo [PDA] | refund-demo [PDA] | create | join | reveal | status | scan TILE | land BID TILE... | cast DEST TILE|hold | tick | claim | refund | verify. Supply match PDA immediately after each player command.",
+      "demo-v4 [PDA] | refund-demo-v4 [PDA] | create-v4 | move TILE [PREDICT_RED] | spell KIND TILE... | declare bless|curse | pin TILE... | respond retreat|duel|TILE|POWER | join | reveal | status | scan TILE | land BID TILE... | cast DEST TILE|hold | tick | claim | refund | verify. Supply match PDA immediately after each player command.",
     );
     return;
   }
@@ -464,17 +518,23 @@ async function main() {
     "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG"
   )
     throw Error("Devnet required");
-  if (cmd === "demo-v2") return demo(id, false, true);
-  if (cmd === "demo" || cmd === "refund-demo")
-    return demo(id, cmd === "refund-demo");
-  if (cmd === "create" || cmd === "create-v2") {
-    await create(signer(), cmd === "create-v2");
+  if (["demo-v4", "demo", "refund-demo-v4", "refund-demo"].includes(cmd))
+    return demo(id, cmd.startsWith("refund-"));
+  if (cmd === "create" || cmd === "create-v4") {
+    await create(signer());
     return;
   }
+  if (/^(create|demo|refund-demo)-v/.test(cmd))
+    throw Error("Only v4 is available on Devnet.");
   const vault = new PublicKey(id);
   if (cmd === "verify") return console.log(await verify(base, vault));
   const c = new Client(signer(), vault, base);
-  await c.lobby();
+  const recorded = await c.lobby();
+  if (
+    (!c.program.equals(V4) || recorded.version !== 4) &&
+    !["status", "refund", "claim", "tick"].includes(cmd)
+  )
+    throw Error("This release is retired. Use a v4 match.");
   if (cmd === "join") return console.log(await c.join(secret(c)));
   if (cmd === "reveal") return console.log(await c.reveal(secret(c)));
   if (cmd === "tick") return console.log(await step(c));
@@ -489,6 +549,28 @@ async function main() {
       s = r.state;
     const play = async (op: number, input: number[]) =>
       console.log(await c.moveV2(r.seat, r.turn, v.step, op, input));
+    if (v.storm && v.step >= 8) {
+      const word = args[0];
+      if (v.step === 8 && cmd === "move") {
+        if (args.length > 1 && !c.program.equals(V4))
+          throw Error("Predictions require v4");
+        return play(
+          10,
+          args.length > 1 ? [tile(word), tile(args[1])] : [tile(word)],
+        );
+      }
+      if (v.step === 9 && cmd === "smash")
+        return play(10, [word === "hold" ? 20 : tile(word)]);
+      if (v.step >= 10) {
+        const signal = v.step % 2 === 0;
+        const pick = (signal ? ["left", "right"] : ["keep", "flip"]).indexOf(
+          word,
+        );
+        if (pick !== -1 && cmd === (signal ? "signal" : "feint"))
+          return play(10, [pick]);
+      }
+      throw Error("Expected " + steps[v.step] + " action");
+    }
     if (cmd === "spell" || cmd === "scan") {
       const kind =
         cmd === "scan"

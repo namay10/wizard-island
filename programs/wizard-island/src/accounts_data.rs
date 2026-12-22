@@ -69,7 +69,7 @@ pub struct InitConfig<'info> {
 pub struct CreateMatch<'info> {
     #[account(mut)]
     pub payer: Signer<'info>,
-    #[account(seeds=[b"config"],bump,constraint=config.version==engine::RULES && config.stake==STAKE && config.validator==TEE && config.demo_ties)]
+    #[account(seeds=[b"config"],bump,constraint=config.version==CONFIG_VERSION && config.stake==STAKE && config.validator==TEE && config.demo_ties==DEMO_TIES)]
     pub config: Account<'info, GameConfig>,
     #[account(init,payer=payer,space=576,seeds=[b"vault",payer.key().as_ref(),&nonce.to_le_bytes()],bump)]
     pub vault: Account<'info, Vault>,

@@ -1,0 +1,10 @@
+.wallets
+target
+node_modules
+.anchor
+.env
+.env.*
+*.keypair.json
+*-keypair.json
+*.log
+test-ledger

@@ -1,6 +1,8 @@
 import { Connection, PublicKey } from "@solana/web3.js";
 import {
   PROGRAM,
+  V3,
+  V4,
   LEGACY,
   DEVNET,
   arenaOf,
@@ -15,7 +17,13 @@ const c = new Connection(DEVNET, "confirmed");
 for (const key of process.argv.slice(2)) {
   const id = new PublicKey(key);
   const vault = await c.getAccountInfo(id),
-    program = vault?.owner.equals(LEGACY) ? LEGACY : PROGRAM,
+    program = vault?.owner.equals(V4)
+      ? V4
+      : vault?.owner.equals(V3)
+        ? V3
+        : vault?.owner.equals(LEGACY)
+          ? LEGACY
+          : PROGRAM,
     game = await c.getAccountInfo(arenaOf(id, program));
   if (!vault?.owner.equals(program) || !game?.owner.equals(program))
     throw Error("Expected returned program-owned accounts");
@@ -32,16 +40,16 @@ for (const key of process.argv.slice(2)) {
     console.log(key, "Setup refund", v.due.map(Number));
   } else {
     const result = replay(id, v, g);
-    console.log(key, "Winner", result.champion, result.lamports);
+    console.log(key, "Winners", result.champions, result.lamports);
     let phase = "land",
       n = 6,
       b = 20;
     for (let i = 0; i < result.turns; i++) {
-      const start = (g.version === 2 ? 62 : 38) * i,
+      const start = (g.version >= 3 ? 105 : g.version === 2 ? 62 : 38) * i,
         o = outcome(g.outcomes.subarray(start, start + 38)),
         auto =
           g.disclosure[
-            g.version === 2
+            g.version >= 2
               ? g.disclosure.length - 220 * (result.turns - i) + 192
               : 274 + i * 165 + 126
           ];
@@ -59,7 +67,7 @@ for (const key of process.argv.slice(2)) {
         "tie",
         o.tied,
       );
-      n -= intactTiles(o.red).length;
+      n -= intactTiles(o.eliminated).length;
       b -= intactTiles(o.spent).length;
       if (b <= 2 * n - 1) phase = "collapse";
     }

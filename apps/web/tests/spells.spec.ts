@@ -59,6 +59,7 @@ for (const [id, seed, ids] of cases)
       if (id === 3) await capture(page, "draw");
       await button(page, spells[id]).click();
       await expect(page.locator(".spellDetail")).toBeVisible();
+      if (id === 4) await capture(page, "description");
       await button(page, "Use power").click();
       if (id === 1) await page.locator(".memorySpot").first().click();
       for (const i of ids) await tiles.nth(i).click();

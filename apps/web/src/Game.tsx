@@ -21,7 +21,6 @@ import {
   LockKeyhole,
   Users,
   RotateCcw,
-  Copy,
   Plus,
   Minus,
   Target,
@@ -42,7 +41,8 @@ import {
 } from "../../../packages/sdk/src/index.ts";
 import {
   firstCollapse,
-  availableV2,
+  v4Ready,
+  checkLink,
   base,
   create,
   discover,
@@ -79,6 +79,7 @@ import "@fontsource/cinzel/700.css";
 import "@fontsource-variable/manrope";
 import "./style.css";
 import { Duel, DuelLog, Hand, useDuel } from "./Duel.tsx";
+import { Gathering } from "./Gathering.tsx";
 import { Company } from "./Chat.tsx";
 import { LivingPortrait, Victory, Identity } from "./Character.tsx";
 import "./social.css";
@@ -92,6 +93,14 @@ import {
 } from "./Sequence.tsx";
 import { useSound } from "./Sound.ts";
 import { Guide, Portrait, Settings } from "./Guide.tsx";
+import { Forecast, Memories, Finale, FinalLog, turnInfo } from "./Collapse.tsx";
+import {
+  MOVE,
+  SMASH,
+  SIGNAL,
+  HOLD,
+} from "../../../packages/sdk/src/collapse.ts";
+import { Film, preloadStory, storySeconds } from "./Film.tsx";
 const Island = React.lazy(() => import("./Island.tsx"));
 const defaults = {
   Graphics: "Auto",
@@ -139,6 +148,7 @@ function Game() {
   const [modal, setModal] = useState(""),
     [busy, setBusy] = useState(""),
     [notice, setNotice] = useState(""),
+    [readError, setReadError] = useState(""),
     [prefs, setPrefs] = useState(options);
   const [match, setMatch] = useState(location.hash.slice(1)),
     [list, setList] = useState<PublicKey[]>([]),
@@ -148,7 +158,10 @@ function Game() {
     setPreview(identity);
     setModal("practice");
   }
-  const [version, setVersion] = useState(0);
+  const [prediction, predict] = useState(NONE);
+  const returnModal = useRef("");
+  const [ready, setReady] = useState<boolean | null>(null);
+  const [retry, retryCheck] = useState(0);
   const [selection, set] = useState(fresh),
     [now, clock] = useState(Date.now),
     [started, start] = useState(false),
@@ -184,8 +197,20 @@ function Game() {
   const magic = snap?.arcana;
   const overtime = magic?.step === 7;
   const declaring = magic?.spell === 6 && magic.args[1] === NONE;
+  const storm = magic?.storm && snap?.s.phase === 2 ? magic.storm : undefined;
+  const moving = !!storm && magic?.step === MOVE;
+  const attacking = !!storm && magic?.step === SMASH;
+  const finale = !!storm && magic!.step >= SIGNAL;
+  const focus = moving
+    ? hover >= 0
+      ? hover
+      : dest
+    : hover >= 0
+      ? hover
+      : target;
+  const info = storm ? turnInfo(snap!, focus) : undefined;
   const opens =
-    magic && snap && !practice
+    magic && snap && (!practice || (storm && started))
       ? Math.max(
           0,
           Math.ceil((snap.deadline - now) / 1000) - seconds(magic.step),
@@ -195,8 +220,13 @@ function Game() {
     seat = snap?.seat ?? 0,
     done = s?.phase === 3,
     collapse = s?.phase === 2;
-  const { audio, music, toggleEffects, toggleMusic, sound, castCue } =
-    useSound(collapse);
+  const { shot, play } = useSequence(practice && !!modal, advance);
+  const { act } = shot;
+  const film = act === "story" || act === "restore";
+  const { audio, music, toggleEffects, toggleMusic, sound, castCue } = useSound(
+    collapse,
+    film || (done && act === "reveal"),
+  );
   const {
     frame: practiceDuel,
     present,
@@ -256,8 +286,14 @@ function Game() {
   const economy = snap?.practice;
   const animated = !flat && !reduced;
   const cinema = prefs.Cinematics === "On" && !reduced && !flat;
-  const { shot, play } = useSequence(practice && !!modal, advance);
-  const { act } = shot;
+  const winners = done ? intactTiles(s!.alive) : [],
+    isPair = winners.length === 2;
+  const awakening = !!(
+    snap?.guardians &&
+    collapse &&
+    former?.s.phase === 1 &&
+    (act === "flight" || act === "recap")
+  );
   const revealing = act === "reveal" || act === "recap";
   const transition = act !== "play" && act !== "brief";
   const canMove =
@@ -267,17 +303,34 @@ function Game() {
   });
   const loading = practice && !flat && !rendered;
   const finished = done && !transition;
+  // The game settles only after the last duel. Earlier hits are already
+  // public, so reflect them in portraits and pins while that wave is paused.
+  const visibleAlive =
+    finale && !transition
+      ? storm!.report.finalists.reduce((mask, i) => mask | (1 << i), 0)
+      : (s?.alive ?? 0);
+  const visibleSnap =
+    snap && visibleAlive !== snap.s.alive
+      ? { ...snap, s: { ...snap.s, alive: visibleAlive } }
+      : snap;
   const alive = !!s && seat >= 0 && active(s.alive, seat),
     locked = !!snap && seat >= 0 && active(snap.locked, seat);
   const remaining = snap
-    ? Math.max(0, Math.min(30, Math.ceil((snap.deadline - now) / 1000)))
+    ? Math.max(
+        0,
+        Math.min(
+          storm ? seconds(magic!.step) : 30,
+          Math.ceil((snap.deadline - now) / 1000),
+        ),
+      )
     : 30;
   const clockOn = !practice || started;
   const valid =
     alive &&
     !opens &&
     (!magic ||
-      (active(magic.required, seat) && (magic.step <= 2 || overtime))) &&
+      (active(magic.required, seat) &&
+        (magic.step <= 2 || overtime || !!storm))) &&
     !locked &&
     !done &&
     !busy &&
@@ -287,7 +340,7 @@ function Game() {
     (!clockOn || remaining > 0);
   const credits = s?.credits[seat] ?? 0;
   const legal =
-    collapse && alive
+    collapse && alive && !storm
       ? moves(s!.pos[seat], active(s!.stayed, seat), s!.intact, credits)
       : [];
   const next =
@@ -295,6 +348,12 @@ function Game() {
       ? nextStep(client, live)
       : null;
   const lastRound = snap?.history.at(-1);
+  const mark =
+    snap?.guardians && !transition && storm && alive && (moving || attacking)
+      ? locked || attacking
+        ? (magic?.ranking[0] ?? NONE)
+        : prediction
+      : NONE;
   const who = (i: number) =>
     practice
       ? names[i === 0 ? identity : i === identity ? 0 : i]
@@ -360,6 +419,8 @@ function Game() {
     };
   }, [modal]);
   function restartScene() {
+    predict(NONE);
+    returnModal.current = "";
     resetDuel();
     setShowdown(undefined);
     camera();
@@ -416,6 +477,42 @@ function Game() {
     history.replaceState(null, "", location.pathname);
   }
   useEffect(() => {
+    if (
+      !practice ||
+      started ||
+      !storm ||
+      !engine.current ||
+      loading ||
+      modal ||
+      transition
+    )
+      return;
+    introPending.current = false;
+    engine.current.deadline = Date.now() + seconds(magic!.step) * 1000;
+    setSnap(engine.current.read());
+    clock(Date.now());
+    start(true);
+  }, [practice, started, !!storm, loading, modal, transition, epoch]);
+  useEffect(() => {
+    if (!match && !skip && cinema) preloadStory(false);
+  }, []);
+  useEffect(() => {
+    if ((cinema && snap && (snap.s.phase >= 2 || snap.s.turn >= 2)) || done)
+      preloadStory(true);
+  }, [snap?.s.phase, !!snap && snap.s.turn >= 2, cinema, done]);
+  useEffect(() => {
+    predict(NONE);
+  }, [s?.turn, epoch]);
+  function tellStory(returnTo = "") {
+    returnModal.current = returnTo;
+    introPending.current = false;
+    setModal("");
+    try {
+      localStorage.setItem("wi:story", "seen");
+    } catch {}
+    play("story", storySeconds);
+  }
+  useEffect(() => {
     Practice.start()
       .then((g) => {
         reset(g);
@@ -444,6 +541,7 @@ function Game() {
     if (
       !practice ||
       !snap ||
+      !!storm ||
       !introPending.current ||
       modal ||
       loading ||
@@ -452,7 +550,12 @@ function Game() {
     )
       return;
     introPending.current = false;
-    if (cinema) play("opening", 5.6);
+    let seen = false;
+    try {
+      seen = localStorage.getItem("wi:story") === "seen";
+    } catch {}
+    if (cinema && !seen && !skip) tellStory();
+    else if (cinema) play("opening", 3.2);
   }, [epoch, practice, modal, loading, started, snap?.history.length]);
 
   // A resolved turn is immutable. Keep its previous state for all visual
@@ -481,6 +584,30 @@ function Game() {
     set(fresh());
     setFormer(prior);
     showScan(false);
+    if (prior.s.phase === 2 && snap.arcana?.storm) {
+      const waves = snap.history.at(-1)?.report?.waves.length ?? 0;
+      const pace = 4.3 + Math.max(0, waves - 1) * 1.22;
+      // Spend the short quiet-turn budget on a legible recap. In a late
+      // live update, give priority to the next choice window.
+      const desired = reduced
+        ? Math.max(1.4, waves * 1.05)
+        : done
+          ? pace + 0.7
+          : waves
+            ? pace
+            : 2;
+      const available =
+        practice || done
+          ? desired
+          : Math.max(
+              0.1,
+              (snap.deadline - Date.now()) / 1000 -
+                seconds(snap.arcana.step) -
+                1.6,
+            );
+      play("reveal", Math.min(desired, available), reduced ? undefined : pace);
+      return;
+    }
     if (!practice && magic) {
       const clash = snap.practice?.clashes.at(-1);
       if (clash && seat >= 0 && clash.swords[seat] < 6) {
@@ -499,18 +626,12 @@ function Game() {
           prompt: { stage: 6, players, tile, legal: 0, fallback: NONE },
         });
         sound("clash");
-      } else
-        play(
-          "reveal",
-          reduced
-            ? 0.45
-            : Math.min(4.8, done ? 4.8 : Math.max(0.1, opens - 10)),
-        );
+      } else play("reveal", reduced ? 0.45 : 2, 4.8);
     } else if (!practice && alive && !done) {
       // Devnet starts its next deadline immediately. Leave every control live.
       play("brief", 6);
       sound(lastRound?.red ? "out" : "safe");
-    } else play("reveal", reduced ? 0.45 : 4.8);
+    } else play("reveal", reduced ? 0.45 : 2, 4.8);
   }, [epoch, snap?.history.length]);
 
   useEffect(() => {
@@ -530,7 +651,7 @@ function Game() {
       act === "reveal"
         ? reduced
           ? 0
-          : 1550
+          : (1550 * shot.duration) / (shot.pace ?? shot.duration)
         : act === "flight"
           ? (shot.duration * 5100) / 7.2
           : (shot.duration * 3300) / 5.6;
@@ -544,7 +665,12 @@ function Game() {
   useEffect(() => {
     if (act !== "reveal" || reduced || !lastRound?.red || shot.pause != null)
       return;
-    const at = shot.start + 3090 - performance.now();
+    const burst =
+      former?.s.phase === 2 && lastRound.report?.waves.length ? 2640 : 3090;
+    const at =
+      shot.start +
+      (burst * shot.duration) / (shot.pace ?? shot.duration) -
+      performance.now();
     if (at < 0) return;
     const timer = setTimeout(() => sound("fall"), at);
     return () => clearTimeout(timer);
@@ -568,7 +694,7 @@ function Game() {
           sound("rune");
         } else {
           setShowdown(undefined);
-          play("reveal", reduced ? 0.45 : 4.8);
+          play("reveal", reduced ? 0.45 : 2, 4.8);
         }
       },
       Math.max(0, showdown.until - performance.now()),
@@ -590,39 +716,72 @@ function Game() {
     if (!practice && locked && magic.step === 2 && magic.ranking[0] < 20)
       set({ ...fresh(), dest: magic.ranking[0], target: magic.ranking[1] });
   }, [overtime, magic?.step, magic?.ranking[0], locked, seat, practice, done]);
+  useLayoutEffect(() => {
+    if (!storm || !magic || done) return;
+    const choice = locked ? storm.choice : NONE;
+    set({
+      ...fresh(),
+      dest: moving && choice < 20 ? choice : -1,
+      target:
+        attacking && choice !== HOLD && choice < 20
+          ? choice
+          : attacking && choice === HOLD
+            ? NONE
+            : -1,
+    });
+  }, [magic?.step, storm?.choice, s?.turn, locked, done]);
+  useEffect(() => {
+    if (done && snap?.guardians && act === "reveal" && !reduced) sound("pulse");
+    if (awakening) sound("collapse");
+  }, [act, awakening]);
   function advance(stage: Act) {
-    if (!practice && magic && !done) {
-      const left = (snap!.deadline - Date.now()) / 1000 - 30;
-      if (stage === "reveal" && left > 0.1)
-        play("recap", Math.max(0.1, left - (cinema ? 7.2 : 0)));
-      else if (stage === "recap" && cinema && left > 0.25) {
-        play("flight", left);
-        sound("wind");
-      } else play("play");
+    if (stage === "story") {
+      play("play");
+      if (returnModal.current) setModal(returnModal.current);
+      returnModal.current = "";
       return;
     }
     if (stage === "reveal") {
-      play(
-        "recap",
-        lastRound && intactTiles(lastRound.eliminated).length >= 3 ? 8 : 6,
-      );
-      return;
-    }
-    if (stage === "recap" && !done && cinema) {
-      play("flight", 7.2);
-      sound("wind");
-      return;
+      if (done && cinema) {
+        play("restore", 9.6);
+        return;
+      }
+      const flight = !done && cinema && former?.s.phase === 1;
+      const deaths = intactTiles(lastRound?.eliminated ?? 0).length;
+      // The recap stays fixed through the entire flight. Never schedule a
+      // second countdown, even if the server uses an older, longer interval.
+      const left =
+        !practice && magic && !done
+          ? (snap!.deadline - Date.now()) / 1000 - seconds(magic.step)
+          : reduced
+            ? 3.2
+            : former?.s.phase === 2
+              ? deaths
+                ? 2.7
+                : 2
+              : deaths > 1 || collapse
+                ? 7
+                : deaths || lastRound?.paid
+                  ? 5
+                  : 2;
+      if (left > 0.1) {
+        play(flight ? "flight" : "recap", left);
+        if (flight) sound("wind");
+        return;
+      }
     }
     play("play");
     if (stage === "opening" || stage === "brief") return;
     if (done) {
-      celebrate(!reduced);
-      sound("win");
+      celebrate(!reduced && stage !== "restore");
+      if (stage !== "restore") sound("win");
     } else if (practice && engine.current) {
-      engine.current.deadline = Date.now() + 30000;
+      engine.current.deadline =
+        Date.now() + (storm ? seconds(magic!.step) : 30) * 1000;
       setSnap(engine.current.read());
       clock(Date.now());
-      if (collapse && former?.s.phase === 1) sound("collapse");
+      if (collapse && former?.s.phase === 1 && !snap?.guardians)
+        sound("collapse");
     }
   }
   useEffect(() => {
@@ -636,26 +795,38 @@ function Game() {
       contest
     )
       return;
-    if (!alive || (started && remaining === 0)) {
+    const watching =
+      !alive || !!(storm && magic && !active(magic.required, seat));
+    if (storm && (opens || loading || !started)) return;
+    if (watching || (started && remaining === 0)) {
       const id = setTimeout(
         () => {
           if (engine.current) {
             submitted.current = undefined;
-            present(engine.current.run(overtime ? 7 : 3, Uint8Array.of(NONE)));
+            present(
+              engine.current.run(
+                storm ? magic!.step : overtime ? 7 : 3,
+                Uint8Array.of(NONE),
+              ),
+            );
             clock(Date.now());
           }
         },
-        alive ? 0 : 1400,
+        watching ? 1200 : 0,
       );
       return () => clearTimeout(id);
     }
   }, [
     practice,
     s?.turn,
+    magic?.step,
+    opens,
+    loading,
+    epoch,
     overtime,
     started,
     alive,
-    remaining,
+    alive && (!storm || active(magic!.required, seat)) ? remaining : 0,
     transition,
     modal,
     contest,
@@ -688,8 +859,10 @@ function Game() {
     }
   }
   useEffect(() => {
+    setReadError("");
     if (!client || practice) return;
     let stop = false;
+    let handoverStarted = 0;
     let delegated: Live["v"] | undefined;
     let off: (() => Promise<void>) | undefined;
     const fetchState = async () => {
@@ -699,6 +872,9 @@ function Game() {
         delegated =
           !l.onBase && l.g.phase >= 1 && l.g.phase <= 2 ? l.v : undefined;
         if (!stop && revision === revisions.current) {
+          handoverStarted = 0;
+          // A successful refresh supersedes a transient read failure.
+          setReadError("");
           setLive(l);
           setSnap(l.snap);
           if (l.v.stage === 7) clearInterval(id);
@@ -711,8 +887,16 @@ function Game() {
         }
       } catch (e) {
         delegated = undefined;
-        if (!stop && String(e) !== "Error: Refreshing private receipt")
-          announce(errorText(e));
+        if (stop || String(e) === "Error: Refreshing private receipt") return;
+        // Ownership moves between Solana and the rollup. The last snapshot is
+        // still valid while the other RPC is catching up.
+        if (String(e) === "Error: Arena unavailable or delegated") {
+          handoverStarted ||= Date.now();
+          if (Date.now() - handoverStarted < 5500) return;
+          setReadError(
+            "Waiting for the arena to finish transferring. Reconnecting…",
+          );
+        } else setReadError(errorText(e));
       }
     };
     let running = false,
@@ -744,7 +928,8 @@ function Game() {
   }, [client, practice]);
   function begin() {
     if (practice && !started && engine.current) {
-      engine.current.deadline = Date.now() + 30000;
+      engine.current.deadline =
+        Date.now() + (storm ? seconds(magic!.step) : 30) * 1000;
       setSnap(engine.current.read());
       clock(Date.now());
       start(true);
@@ -794,20 +979,32 @@ function Game() {
   }
   async function spectate(address: string) {
     const c = new Client(Keypair.generate(), new PublicKey(address), base);
-    await c.lobby();
+    await checkLink(c);
     enter(c);
   }
   useEffect(() => {
-    if (modal === "devnet")
-      availableV2()
-        .then((ok) => setVersion(ok ? 2 : 1))
-        .catch(() => setVersion(0));
-  }, [modal]);
+    if (modal !== "devnet") return;
+    let disposed = false;
+    setReady(null);
+    setList([]);
+    v4Ready()
+      .then(async (ok) => {
+        if (disposed) return;
+        setReady(ok);
+        if (ok && wallet) {
+          const lobbies = await discover().catch(() => []);
+          if (!disposed) setList(lobbies);
+        }
+      })
+      .catch(() => {
+        if (!disposed) setReady(false);
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [modal, retry, wallet]);
   function room() {
     setModal("devnet");
-    discover()
-      .then(setList)
-      .catch(() => setList([]));
   }
   function region(t: number) {
     return Math.min(2, Math.floor(t / 5)) * 5 + Math.min(t % 5, 3);
@@ -883,7 +1080,10 @@ function Game() {
       });
     }
     showScan(false);
-    if (collapse) {
+    if (storm) {
+      if (info!.list.includes(t))
+        set({ ...fresh(), ...(moving ? { dest: t } : { target: t }) });
+    } else if (collapse) {
       if (dest < 0) set({ ...selection, dest: t, target: -1 });
       else set({ ...selection, target: t });
     } else if (active(s.intact, t)) {
@@ -893,7 +1093,41 @@ function Game() {
       });
     }
   }
+  function sealStorm(value: number) {
+    if (
+      !storm ||
+      !valid ||
+      !magic ||
+      !s ||
+      !info!.list.includes(value) ||
+      Date.now() >= snap!.deadline
+    )
+      return;
+    void task("Sealing", async () => {
+      if (practice) {
+        present(
+          engine.current!.run(
+            magic.step,
+            Uint8Array.of(value, moving ? prediction : NONE),
+          ),
+        );
+        clock(Date.now());
+      } else {
+        await client!.moveV2(
+          seat,
+          s.turn,
+          magic.step,
+          10,
+          moving && snap!.guardians ? [value, prediction] : [value],
+        );
+        await refreshNow(client!);
+      }
+      sound(finale ? "rune" : moving ? "summon" : "lock");
+    });
+  }
   function lock() {
+    if (storm)
+      return sealStorm(moving ? dest : target === NONE ? HOLD : target);
     if (!valid || !s) return;
     void task("Locking", async () => {
       const data = collapse
@@ -935,29 +1169,56 @@ function Game() {
     dest >= 0 &&
     !legal.some((m) => m.dest === dest && m.target !== NONE);
   const inRoom = !practice && !snap;
+  const cancelled = inRoom && live && (live.v.stage >= 5 || live.g.phase === 5);
   const canRevise =
     overtime && alive && !locked && active(magic.required, seat);
-  const hint = opens
-    ? "Round opens in " + opens + "s"
-    : declaring
-      ? "Bless or curse your stone · Claims may be false"
-      : spell < 8
-        ? hints[spell]
-        : canRevise
-          ? "Seal a new pin or keep " +
-            tileName(magic.ranking[0]) +
-            " when time runs out"
-          : magic?.spell === 7 && magic.step === 1 && alive && !locked
-            ? pick.length
-              ? "Lock " +
-                tileName(pick[0]) +
-                " to see other pins for 10 seconds"
-              : "Pick a pin and lock it to start Borrowed Time"
-            : magic && magic.step > 2 && !done
-              ? "Waiting for " + steps[magic.step]
-              : undefined;
+  const hint = storm
+    ? opens
+      ? (attacking ? "Positions revealed · Smash in " : "Next choice in ") +
+        opens +
+        "s"
+      : !alive
+        ? "Spectating the remaining wizards"
+        : locked
+          ? "Your choice is sealed"
+          : moving
+            ? info!.lone
+              ? "Dodge the final wave"
+              : dest >= 0
+                ? tileName(dest) + " · Lock your move"
+                : info!.extended
+                  ? "Extended flight · Move up to two steps"
+                  : "Choose a destination · Then everyone reveals"
+            : attacking
+              ? target === NONE
+                ? "Hold · You can still be hit"
+                : target >= 0
+                  ? "Strike " + tileName(target)
+                  : "Choose a stone to smash"
+              : "Final duel · First to two"
+    : opens
+      ? "Round opens in " + opens + "s"
+      : declaring
+        ? "Bless or curse your stone · Claims may be false"
+        : spell < 8
+          ? hints[spell]
+          : canRevise
+            ? "Seal a new pin or keep " +
+              tileName(magic.ranking[0]) +
+              " when time runs out"
+            : magic?.spell === 7 && magic.step === 1 && alive && !locked
+              ? pick.length
+                ? "Lock " +
+                  tileName(pick[0]) +
+                  " to see other pins for 10 seconds"
+                : "Pick a pin and lock it to start Borrowed Time"
+              : magic && magic.step > 2 && !done
+                ? "Waiting for " + steps[magic.step]
+                : undefined;
   const text = done
-    ? "The last wizard standing wins."
+    ? isPair
+      ? "The final wave tied. Two guardians share the pot."
+      : "The last wizard standing wins."
     : inRoom
       ? "Six seats · 0.01 devnet SOL each"
       : !alive
@@ -979,9 +1240,11 @@ function Game() {
         ? "Each red wave takes the nearest wizard."
         : "Watch the stones beneath each wizard."
       : done
-        ? alive
-          ? "The crown is yours!"
-          : "A fine flight, wizard."
+        ? isPair
+          ? "You brought us home. Both of you."
+          : alive
+            ? "You brought us home."
+            : "A fine flight, wizard."
         : started && remaining <= 5 && alive && !locked
           ? "Time is running out. Seal your move!"
           : !alive
@@ -1012,35 +1275,72 @@ function Game() {
                             ? "Add backups, or lock it in."
                             : "Ready? Seal your choices.";
   const display = revealing && former ? former : snap;
-  const counts = finished ? [5, 4, 11] : prices(display?.history ?? []);
+  const tutorial = display?.practice?.scenario;
+  const reds = display ? intactTiles(display.s.alive).length - 1 : 0;
+  const greens =
+    (tutorial === 17 || tutorial === 20) &&
+    !display?.history.some((r) => r.green)
+      ? 1
+      : 0;
+  const counts = finished
+    ? [5, 4, 11]
+    : tutorial
+      ? [reds, greens, intactTiles(display!.s.intact).length - reds - greens]
+      : prices(display?.history ?? []);
   const spent = snap?.history ?? [];
-  const firstWave = firstCollapse(spent);
-  const selected = collapse ? target >= 0 : pick.length > 0;
+  const firstWave = tutorial ? 0 : firstCollapse(spent);
+  const selected = moving
+    ? dest >= 0
+    : collapse
+      ? target >= 0
+      : pick.length > 0;
   const callToAction = locked
     ? "Move locked"
     : !alive
       ? "Spectating"
-      : collapse
-        ? target === NONE || holdOnly
-          ? "Lock hold"
-          : "Lock smash"
-        : "Lock in";
+      : moving
+        ? "Lock move"
+        : collapse
+          ? target === NONE || holdOnly
+            ? "Lock hold"
+            : "Lock smash"
+          : "Lock in";
   return (
     <main
       data-act={act}
+      data-step={magic?.step}
       className={[
         flat || !rendered ? "flat" : "space",
         display?.s.phase === 2 ? "storm" : "",
         finished ? "won" : "",
         reduced ? "reduced" : "",
-        inRoom ? "room" : "",
+        inRoom ? (cancelled ? "room" : "room gathering") : "",
         transition ? "revealing" : "",
+        awakening ? "awakens" : "",
+        isPair ? "shared" : "",
+        former?.s.phase === 2 && done && act === "reveal" && snap?.guardians
+          ? "climax"
+          : "",
         replace ? "replacing" : "",
         act === "opening" || act === "flight" ? "travelling" : "",
         practice ? "practice" : "live",
+        finale && !transition ? "finalExchange" : "",
         "turn" + Math.min(4, display?.s.turn ?? 1),
       ].join(" ")}
     >
+      {film && (
+        <Film
+          key={"film-" + act}
+          shot={shot}
+          skip={() => advance(act)}
+          winners={winners.map(avatar)}
+          labels={winners.map(who)}
+          audio={audio}
+          toggle={toggleEffects}
+          sound={sound}
+          reduced={reduced || (act === "story" && flat)}
+        />
+      )}
       {contest && (
         <Duel
           key={contest.step + contest.prompt.stage}
@@ -1083,7 +1383,7 @@ function Game() {
         <React.Suspense fallback={null}>
           <Island
             key={epoch}
-            snap={snap}
+            snap={visibleSnap!}
             previous={former}
             celebrating={celebrating && !reduced}
             scanning={checking}
@@ -1093,11 +1393,13 @@ function Game() {
             radar={radar}
             hover={hover}
             legal={
-              replace
-                ? intactTiles(replace.legal)
-                : legal.flatMap((m) =>
-                    dest < 0 ? [m.dest] : m.dest === dest ? [m.target] : [],
-                  )
+              info
+                ? info.list.filter((t) => t < 20)
+                : replace
+                  ? intactTiles(replace.legal)
+                  : legal.flatMap((m) =>
+                      dest < 0 ? [m.dest] : m.dest === dest ? [m.target] : [],
+                    )
             }
             order={seats.map(avatar)}
             revealing={revealing}
@@ -1115,10 +1417,10 @@ function Game() {
         </React.Suspense>
       )}
 
-      <header inert={!!contest}>
+      <header inert={!!contest || transition}>
         <button className="brand" onClick={() => setModal("rules")}>
           <MoonStar />
-          Wizard Island
+          LastCurse
         </button>
         <nav>
           <button className={practice ? "active" : ""} onClick={chooseWizard}>
@@ -1127,6 +1429,34 @@ function Game() {
           <button className={!practice ? "active" : ""} onClick={room}>
             Devnet
           </button>
+          {!done && !inRoom && next && (
+            <button
+              className="next"
+              disabled={!!busy}
+              onClick={() => task(next[0], next[1])}
+            >
+              {next[0]}
+            </button>
+          )}
+          {!practice && alive && !done && client && !next && (
+            <button
+              className="session"
+              disabled={!!busy}
+              onClick={() =>
+                task("Session", async () => {
+                  if (client.hasSession) await client.revoke(seat);
+                  else await client.authorize(seat);
+                  announce(
+                    client.hasSession
+                      ? "Session enabled for this match"
+                      : "Session revoked",
+                  );
+                })
+              }
+            >
+              {client.hasSession ? "Revoke session" : "Enable quick signing"}
+            </button>
+          )}
         </nav>
         <div className="actions">
           <button
@@ -1154,7 +1484,7 @@ function Game() {
           </button>
         </div>
       </header>
-      <div className="playarea" inert={!!contest && !replace}>
+      <div className="playarea" inert={transition || (!!contest && !replace)}>
         <section className="intro">
           <span aria-hidden="true">✦</span>
           <div className="roundLabel">
@@ -1165,11 +1495,21 @@ function Game() {
               </>
             )}
             {done
-              ? "Victory"
+              ? isPair
+                ? "Shared Victory"
+                : "Victory"
               : inRoom
-                ? "Match lobby"
+                ? cancelled
+                  ? "Setup cancelled"
+                  : "Match lobby"
                 : display?.s.phase === 2
-                  ? "Collapse"
+                  ? storm && !transition
+                    ? finale
+                      ? "Last red"
+                      : moving
+                        ? "Collapse · Move"
+                        : "Collapse · Smash"
+                    : "Collapse"
                   : magic && magic.step > 3
                     ? steps[magic.step]
                     : "Landing"}
@@ -1193,7 +1533,19 @@ function Game() {
         </section>
         <div className="spellRail">
           {" "}
-          {magic && !done && !transition && (
+          {storm && !transition && (
+            <Forecast
+              snap={snap!}
+              who={who}
+              avatar={avatar}
+              focus={focus}
+              mark={mark}
+              choose={predict}
+              canMark={!!valid}
+              open={() => setModal("clues")}
+            />
+          )}
+          {magic && !storm && !done && !transition && (
             <SpellPool
               key={s?.turn}
               v={magic}
@@ -1221,11 +1573,15 @@ function Game() {
           <>
             <Guide
               key={modal === "welcome" ? "welcome" : act}
+              persistent={awakening}
               mode={prefs.Guidance}
               animated={
                 animated &&
                 !contest &&
-                (act === "play" || act === "brief" || act === "reveal")
+                (act === "play" ||
+                  act === "brief" ||
+                  act === "reveal" ||
+                  awakening)
               }
               help={() => setModal("rules")}
               essential={
@@ -1235,18 +1591,32 @@ function Game() {
                 (finished && alive) ||
                 (revealing && lastRound?.green && !lastRound.red)
                   ? 1
-                  : done || !alive || (revealing && lastRound?.red)
+                  : awakening || done || !alive || (revealing && lastRound?.red)
                     ? 2
                     : checking || radar || locked || (started && remaining <= 5)
                       ? 3
                       : 0
               }
               message={
-                canRevise && !transition
-                  ? "Choose a free tile or challenge a rival."
-                  : hint && !transition
-                    ? hint
-                    : guidance
+                awakening
+                  ? "Wizards, the red stones have awakened. Don’t stay close to the curse."
+                  : storm && !transition && alive
+                    ? moving && snap.guardians && reds === 1
+                      ? "One curse left. The island’s slipping. Choose your ground carefully."
+                      : moving
+                        ? info!.lone
+                          ? "Move away from the red. It explodes on its own."
+                          : info!.extended
+                            ? "Fly two spaces to get a shot."
+                            : "Move first. If a stone breaks red, the nearest wizard falls."
+                        : attacking
+                          ? "Break a red near a rival. Hold skips your strike, but it won’t protect you."
+                          : guidance
+                    : canRevise && !transition
+                      ? "Choose a free tile or challenge a rival."
+                      : hint && !transition
+                        ? hint
+                        : guidance
               }
             />
             {checking && snap.scan && (
@@ -1269,14 +1639,14 @@ function Game() {
                 {inRoom
                   ? (live?.v.count ?? 0)
                   : s
-                    ? intactTiles(s.alive).length
+                    ? intactTiles(visibleAlive).length
                     : 6}
                 /6
               </small>
             </div>
             <Company
               key={epoch + "-" + mode + "-" + identity}
-              snap={snap}
+              snap={visibleSnap}
               practice={practice}
               blocked={transition || !!contest || !!modal || loading}
               enabled={prefs.Interactions === "On"}
@@ -1307,54 +1677,83 @@ function Game() {
           </aside>
           <section className="center">
             {inRoom ? (
-              <section className="panel waiting">
-                <Radio />
-                <h2>
-                  {live
-                    ? [
-                        "Gather your party",
-                        "Roster locked",
-                        "Awaiting randomness",
-                        "Preparing the island",
-                        "Private setup",
-                        "Setup cancelled",
-                        "Settlement",
-                        "Match closed",
-                      ][live.v.stage]
-                    : "Opening match…"}
-                </h2>
-                <p>
-                  Share the match link with the other players. Anyone can
-                  advance setup or run the keeper.
-                </p>
-                <button
-                  className="secondary"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(location.href);
-                    announce("Match link copied");
+              !cancelled ? (
+                <Gathering
+                  live={live}
+                  now={now}
+                  busy={busy}
+                  next={next?.[0]}
+                  connected={!!wallet && !!client?.key.equals(wallet.publicKey)}
+                  animate={!reduced}
+                  who={who}
+                  open={room}
+                  copy={() =>
+                    task("Copying", async () => {
+                      await navigator.clipboard.writeText(location.href);
+                      announce("Match link copied");
+                    })
+                  }
+                  act={() => {
+                    if (next) void task(next[0], next[1]);
                   }}
-                >
-                  <Copy />
-                  Copy match link
-                </button>
-                <p>
-                  {live?.g.opened === 127 &&
-                    "Private seeds received • " +
-                      intactTiles(live.g.received).length +
-                      " / 6"}
-                </p>
-                {next && (
+                />
+              ) : (
+                <section className="panel waiting">
+                  <Radio />
+                  <h2>
+                    {live.v.stage === 7
+                      ? "Refunds complete"
+                      : "Setup cancelled"}
+                  </h2>
+                  <p>
+                    {live.v.stage === 7
+                      ? live.v.count === 0
+                        ? "The lobby expired before anyone deposited."
+                        : "All deposits were returned. Nothing remains in the pot."
+                      : live.v.stage === 5
+                        ? "Open this match with the wallet you used to join and claim your deposit."
+                        : "Setup expired. Return the match to Solana to release deposits."}
+                  </p>
+                  {live.v.stage >= 5 && live.v.count > 0 && (
+                    <p>
+                      {intactTiles(live.v.claimed).length} of {live.v.count}{" "}
+                      refunds claimed · 0.01 test SOL each
+                    </p>
+                  )}
                   <button
-                    className="gold"
-                    disabled={!!busy}
-                    onClick={() => task(next[0], next[1])}
+                    className="secondary"
+                    onClick={() => {
+                      history.replaceState(null, "", location.pathname);
+                      setMatch("");
+                      room();
+                    }}
                   >
-                    {next[0]}
+                    Back to Devnet
                   </button>
-                )}
-              </section>
+                  {next && (
+                    <button
+                      className="gold"
+                      disabled={!!busy}
+                      onClick={() => task(next[0], next[1])}
+                    >
+                      {next[0]}
+                    </button>
+                  )}
+                </section>
+              )
             ) : (
               <>
+                {finale && !transition && (
+                  <Finale
+                    snap={snap!}
+                    who={who}
+                    avatar={avatar}
+                    valid={valid}
+                    hotkeys={!modal}
+                    seal={sealStorm}
+                    opens={opens}
+                  />
+                )}
                 <div className="gridFrame" ref={frame} {...gestures}>
                   {"ABCDE1234".split("").map((k) => (
                     <span aria-hidden key={k} className="axis">
@@ -1389,14 +1788,16 @@ function Game() {
                         radar &&
                         hover >= 0 &&
                         [0, 1, 5, 6].includes(t - region(hover));
-                      const available = replace
-                        ? active(replace.legal, t)
-                        : collapse &&
-                          legal.some((m) =>
-                            dest < 0
-                              ? m.dest === t
-                              : m.dest === dest && m.target === t,
-                          );
+                      const available = info
+                        ? info.list.includes(t)
+                        : replace
+                          ? active(replace.legal, t)
+                          : collapse &&
+                            legal.some((m) =>
+                              dest < 0
+                                ? m.dest === t
+                                : m.dest === dest && m.target === t,
+                            );
                       const scanned =
                         checking &&
                         snap?.scan &&
@@ -1412,8 +1813,10 @@ function Game() {
                       const occupants = seats.filter(
                         (i) =>
                           s &&
-                          s.pos[i] === t &&
-                          active(s.alive, i) &&
+                          (info && !transition
+                            ? info.locations[i]
+                            : s.pos[i]) === t &&
+                          active(visibleAlive, i) &&
                           (i !== seat || dest < 0),
                       );
                       return (
@@ -1426,7 +1829,8 @@ function Game() {
                                 ? " available"
                                 : " reserved"
                               : "") +
-                            (color >= 0 ? " " + label[color] : "")
+                            (color >= 0 ? " " + label[color] : "") +
+                            (mark === t ? " · Your red prediction" : "")
                           }
                           aria-pressed={highlighted}
                           key={t}
@@ -1437,6 +1841,15 @@ function Game() {
                           onBlur={() => set((v) => ({ ...v, hover: -1 }))}
                           className={[
                             "tile",
+                            info?.reach.includes(t) ? "previewable" : "",
+                            info?.danger.some((i) => info.locations[i] === t)
+                              ? "blastRisk"
+                              : "",
+                            attacking &&
+                            s?.pos.includes(t) &&
+                            !info?.locations.includes(t)
+                              ? "departed"
+                              : "",
                             spell === 1 && eligible ? "memorySpot" : "",
                             !open && !done ? "spent" : "",
                             highlighted ? "chosen" : "",
@@ -1467,6 +1880,11 @@ function Game() {
                           )}
                           {magic && open && !transition && !done && (
                             <Intel t={t} v={magic} who={who} />
+                          )}
+                          {mark === t && (
+                            <span className="myPrediction" aria-hidden>
+                              <MoonStar />
+                            </span>
                           )}
                           {marked >= 0 && (
                             <span className="spellTarget">{marked + 1}</span>
@@ -1559,21 +1977,44 @@ function Game() {
             )}
             {finished ? (
               <>
-                <Victory
-                  index={avatar(intactTiles(s!.alive)[0])}
-                  animated={animated && !modal}
-                />
+                <div className="guardianFaces">
+                  {winners.map((i) => (
+                    <Victory
+                      key={i}
+                      index={avatar(i)}
+                      animated={animated && !modal}
+                    />
+                  ))}
+                </div>
                 <div className="resultDetails">
                   <h2>
                     <Crown className="crown" />
-                    {who(intactTiles(s!.alive)[0])} wins
+                    {winners.map(who).join(" & ")}{" "}
+                    {isPair ? "share the victory" : "wins"}
                   </h2>
                   <p>
-                    {snap?.history.length} turns ·{" "}
+                    {isPair ? "Guardians" : "Guardian"} of Wizard Island ·{" "}
+                    {snap?.history.length}{" "}
+                    {snap?.history.length === 1 ? "turn" : "turns"} ·{" "}
                     {practice ? "Practice" : "Devnet"}
                     {receipt && " · " + receipt}
                   </p>
+                  {winners.length > 0 && (
+                    <div className="guardianTotals">
+                      {winners.map((i) => (
+                        <span key={i}>
+                          {who(i)} · {number(s!.earned[i])} SOL
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   <div className="resultActions">
+                    <button
+                      className="secondary"
+                      onClick={() => play("restore", 9.6)}
+                    >
+                      Replay ending
+                    </button>
                     <button
                       className="secondary"
                       onClick={() => setModal("roster")}
@@ -1589,9 +2030,13 @@ function Game() {
                             setReceipt(
                               "Verified " +
                                 r.turns +
-                                " turns · " +
-                                r.demoTies +
-                                (r.demoTies === 1 ? " demo tie" : " demo ties"),
+                                (live.v.version >= 3
+                                  ? " turns · Rules " + live.v.version
+                                  : " turns · " +
+                                    r.demoTies +
+                                    (r.demoTies === 1
+                                      ? " demo tie"
+                                      : " demo ties")),
                             );
                           })
                         }
@@ -1605,7 +2050,7 @@ function Game() {
                       onClick={() =>
                         practice
                           ? task("Dealing", async () =>
-                              reset(await Practice.start()),
+                              reset(await Practice.start(0)),
                             )
                           : room()
                       }
@@ -1616,21 +2061,7 @@ function Game() {
                   </div>
                 </div>
               </>
-            ) : inRoom ? (
-              <>
-                <h2>Match rules</h2>
-                <p>5 reds · 4 greens · 11 greys</p>
-                <p>
-                  {live?.v.version === 1
-                    ? "One Radar scan, three credits and 30 seconds per turn."
-                    : "Three spells per Landing. Cast one for 2 credits or save them. Duels are free."}{" "}
-                  The final distance tie uses the demo rule.
-                </p>
-                <button className="secondary" onClick={() => setModal("rules")}>
-                  How to play
-                </button>
-              </>
-            ) : (
+            ) : inRoom ? null : (
               <>
                 <div className="panelHead">
                   <div>
@@ -1715,7 +2146,11 @@ function Game() {
                 {economy && (
                   <div
                     className="creditReadout"
-                    title="Survive a round to gain one credit"
+                    title={
+                      storm
+                        ? "No new credits during Collapse"
+                        : "Survive a round to gain one credit"
+                    }
                   >
                     <Coins />
                     <div>
@@ -1723,12 +2158,16 @@ function Game() {
                         {credits} / {economy.cap} credits
                       </b>
                       <small>
-                        {collapse ? "Hold costs 1" : "Duels are free"}
+                        {storm
+                          ? "No refill"
+                          : collapse
+                            ? "Hold costs 1"
+                            : "Duels are free"}
                       </small>
                     </div>
                   </div>
                 )}
-                {snap?.scan && (!magic || magic.spell === NONE) && (
+                {!storm && snap?.scan && (!magic || magic.spell === NONE) && (
                   <p className="clue">
                     <LockKeyhole />
                     {tileName(snap.scan.origin)}–
@@ -1780,7 +2219,7 @@ function Game() {
                       </div>
                     )}
                   </>
-                ) : (
+                ) : moving || finale ? null : (
                   <>
                     <div className="infoLine">
                       <span>Target</span>
@@ -1794,10 +2233,15 @@ function Game() {
                     </div>
                     <button
                       className="secondary"
-                      disabled={!valid || dest < 0 || credits < 1}
+                      disabled={
+                        !valid ||
+                        (storm ? !info!.hold : dest < 0 || credits < 1)
+                      }
                       onClick={() => set({ ...selection, target: NONE })}
                     >
-                      Hold · 1 credit
+                      {storm && active(storm.held, seat)
+                        ? "Smash to unlock Hold"
+                        : "Hold · 1 credit"}
                     </button>
                   </>
                 )}
@@ -1824,7 +2268,7 @@ function Game() {
                 </button>
               </>
             )}
-            {!inRoom && next && (
+            {finished && next && (
               <button
                 className="secondary next"
                 disabled={!!busy}
@@ -1833,27 +2277,9 @@ function Game() {
                 {next[0]}
               </button>
             )}
-            {!practice && alive && !done && client && (
-              <button
-                className="tertiary session"
-                onClick={() =>
-                  task("Session", async () => {
-                    if (client.hasSession) await client.revoke(seat);
-                    else await client.authorize(seat);
-                    announce(
-                      client.hasSession
-                        ? "Session enabled for this match"
-                        : "Session revoked",
-                    );
-                  })
-                }
-              >
-                {client.hasSession ? "Revoke session" : "Enable quick signing"}
-              </button>
-            )}
           </aside>
         </div>
-        <footer>
+        <footer inert={transition}>
           <button onClick={() => setModal("rules")}>
             <CircleHelp />
             How to play
@@ -1869,9 +2295,9 @@ function Game() {
           </button>
         </footer>
       </div>
-      {(busy || notice) && (
+      {(busy || notice || readError) && (
         <div role="status" className="notice">
-          {busy ? busy + "…" : notice}
+          {busy ? busy + "…" : notice || readError}
         </div>
       )}
       {modal && (
@@ -1891,6 +2317,9 @@ function Game() {
             >
               <X />
             </button>
+            {modal === "clues" && snap?.arcana?.storm && (
+              <Memories snap={snap} who={who} />
+            )}
             {modal === "settings" && (
               <Settings
                 settings={{
@@ -1914,12 +2343,12 @@ function Game() {
                 <div className="seal">
                   <MoonStar />
                 </div>
-                <small className="overline">Your invitation</small>
-                <h2>Wizard Island</h2>
+                <small className="overline">The Last Curse</small>
+                <h2>LastCurse</h2>
                 <p>
-                  Six wizards. Twenty tiles.
+                  Five curses bind the island.
                   <br />
-                  Be the last one standing.
+                  When the last curse breaks, a guardian will rise.
                 </p>
                 <div className="lineup">
                   {seats.map((i) => (
@@ -1953,6 +2382,12 @@ function Game() {
                 </button>
                 <button className="secondary" onClick={room}>
                   Multiplayer · Devnet
+                </button>
+                <button
+                  className="tertiary"
+                  onClick={() => tellStory("welcome")}
+                >
+                  Lyra’s story
                 </button>
                 <button className="tertiary" onClick={() => setModal("rules")}>
                   How to play
@@ -1988,7 +2423,7 @@ function Game() {
                   Outlast five wizards on one hidden island. Pick a tile, then
                   rank optional fallbacks. Unranked tiles fill in row order.
                 </p>
-                {magic || (inRoom && live?.v.version === 2) ? (
+                {magic || (inRoom && live?.v.version >= 2) ? (
                   <>
                     <p>
                       <b>Contested tile</b> · Retreat (Q) or duel (E) within 3
@@ -2004,13 +2439,15 @@ function Game() {
                       land on free backups.
                     </p>
                     <p>
-                      <b>Credits</b> · {practice && "Start with 2. "}Gain 1 per
-                      survived round, up to {economy?.cap ?? 5}. Each Landing
-                      offers three shared spells. Click a spell to read it, then
-                      select Use power. A successful cast costs{" "}
-                      {economy?.price ?? 2} credits. Turquoise clues are
-                      verified, gold marks treasure and violet claims can be
-                      bluffs.
+                      <b>Credits</b> ·{" "}
+                      {magic?.storm || live?.v.version >= 3
+                        ? "Start with 2. Gain 1 for each Landing you survive"
+                        : "Gain 1 for each round you survive"}
+                      , up to {economy?.cap ?? 5}. Each Landing offers three
+                      shared spells. Click a spell to read it, then select Use
+                      power. A successful cast costs {economy?.price ?? 2}{" "}
+                      credits. Turquoise clues are verified, gold marks treasure
+                      and violet claims can be bluffs.
                     </p>
                     <p>
                       <b>Borrowed Time</b> · Lock a provisional pin. If the
@@ -2035,15 +2472,54 @@ function Game() {
                   Occupied tiles break forever. Each spell explains its targets
                   before you spend credits.
                 </p>
+                {magic?.storm || live?.v.version >= 3 ? (
+                  <>
+                    <p>
+                      When safe tiles no longer outnumber survivors, Collapse
+                      begins. Move secretly one step, including diagonals. Stay
+                      at most once in a row. Solid borders apply. A second step
+                      opens only when needed.
+                    </p>
+                    <p>
+                      After everyone moves, smash within two tiles. Each red
+                      hits the nearest wizard still alive. Hold costs one saved
+                      credit and skips only your strike. Smash before holding
+                      again. Credits no longer refill.
+                    </p>
+                    {snap?.guardians || live?.v.version === 4 ? (
+                      <p>
+                        Mark one suspected red during Move for free. Distance
+                        ties favour strikers, correct predictions, then the
+                        greater dodge. With three or more alive, an exact tie
+                        hits the closest last Landing, then the first by board
+                        order. When one red is the only stone left, it fires
+                        immediately. Equal finalists keep their green earnings
+                        and split the remaining pot.
+                      </p>
+                    ) : (
+                      <p>
+                        Ties favour the striker, then the greater dodge. Exact
+                        ties use the visible order when three or more wizards
+                        remain. The last two duel over an exact tie or a lone
+                        red. Signal left or right, then keep it or spend one of
+                        two feints to reverse it. Matching scores for the
+                        caster. Different directions score for the dodger.
+                        Switch roles after each point. First to two wins.
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <p>
+                    When safe tiles no longer outnumber survivors, hover one
+                    step or stay. Edges wrap. You cannot stay twice. Smash
+                    within two tiles or spend one credit to hold. Each red
+                    knocks out a different nearest wizard. Equal distances use a
+                    recorded seed-based demo rule.
+                  </p>
+                )}
                 <p>
-                  When safe tiles no longer outnumber survivors, hover one step
-                  or stay. Edges wrap. You cannot stay twice. Smash within two
-                  tiles or spend one credit to hold. Each red knocks out a
-                  different nearest wizard. Equal distances use a recorded
-                  seed-based demo rule.
-                </p>
-                <p>
-                  In practice the timer starts with your first selection. Devnet
+                  In Practice your first selection starts the Landing clock.
+                  Collapse starts automatically after the reveal. Devnet
                   deadlines run continuously. Missing actions resolve
                   automatically when a keeper or player advances the turn.
                 </p>
@@ -2052,6 +2528,14 @@ function Game() {
             {modal === "practice" && (
               <>
                 <h2>Choose your wizard</h2>
+                {practice && !started && (
+                  <button
+                    className="tertiary"
+                    onClick={() => tellStory("practice")}
+                  >
+                    Replay story
+                  </button>
+                )}
                 <Identity index={preview} />
                 <div className="avatars">
                   {seats.map((i) => (
@@ -2074,7 +2558,7 @@ function Game() {
                   className="gold"
                   onClick={() =>
                     task("Dealing", async () => {
-                      const game = await Practice.start();
+                      const game = await Practice.start(0);
                       setIdentity(preview);
                       reset(game);
                     })
@@ -2082,6 +2566,49 @@ function Game() {
                 >
                   Start new practice
                 </button>
+                <small className="overline">Try a short scenario</small>
+                <div className="collapseModes">
+                  {[
+                    ["Collapse", 17],
+                    ["Last curse", 21],
+                    ["Extended flight", 20],
+                  ].map(([name, id]) => (
+                    <button
+                      key={name}
+                      onClick={() =>
+                        task("Dealing", async () => {
+                          setIdentity(preview);
+                          reset(await Practice.start(Number(id)));
+                        })
+                      }
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </div>
+                <p className="scenarioHint">
+                  <b>Last curse</b> · Stay on B2, then smash C3 to share the
+                  victory. Predict C2 before moving to win alone.
+                </p>
+                <details className="pastFinales">
+                  <summary>Compare earlier finales</summary>
+                  <div className="collapseModes">
+                    {["Final duel", "Final escape"].map((name, i) => (
+                      <button
+                        key={name}
+                        onClick={() =>
+                          task("Dealing", async () => {
+                            const game = await Practice.start(18 + i);
+                            setIdentity(preview);
+                            reset(game);
+                          })
+                        }
+                      >
+                        {name}
+                      </button>
+                    ))}
+                  </div>
+                </details>
               </>
             )}
             {modal === "roster" && (
@@ -2101,7 +2628,7 @@ function Game() {
                           <div>
                             <b>{who(i)}</b>
                             <small>
-                              {active(s!.alive, i)
+                              {active(visibleAlive, i)
                                 ? s!.credits[i] +
                                   (s!.credits[i] === 1 ? " credit" : " credits")
                                 : "Eliminated"}
@@ -2148,16 +2675,77 @@ function Game() {
                       )
                       .join(", ")}
                     <br />
+                    {r.report && i >= firstWave && (
+                      <>
+                        {r.spent === 0
+                          ? "Everyone held · All must smash next turn"
+                          : seats
+                              .filter(
+                                (j) =>
+                                  r.report!.to[j] < 20 &&
+                                  !spent
+                                    .slice(0, i)
+                                    .some((x) => active(x.eliminated, j)),
+                              )
+                              .map(
+                                (j) =>
+                                  who(j) +
+                                  " at " +
+                                  tileName(r.report!.to[j]) +
+                                  (r.assigned[j] < 20
+                                    ? " → " + tileName(r.assigned[j])
+                                    : r.assigned.some((t) => t < 20)
+                                      ? " held"
+                                      : ""),
+                              )
+                              .join(" · ")}
+                        <br />
+                      </>
+                    )}
                     {r.eliminated
                       ? "Out · " +
-                        seats
-                          .filter((j) => active(r.eliminated, j))
+                        (r.report?.waves.length
+                          ? r.report.waves.map((w) => w[1]).filter((j) => j < 6)
+                          : seats.filter((j) => active(r.eliminated, j))
+                        )
                           .map(
-                            (j) => who(j) + " · " + cause(r, j, i >= firstWave),
+                            (j) =>
+                              who(j) +
+                              " · " +
+                              cause(
+                                r,
+                                j,
+                                i >= firstWave,
+                                i > firstWave
+                                  ? spent[i - 1]?.report?.to
+                                  : spent[i - 1]?.assigned,
+                              ),
                           )
                           .join(" · ")
                       : "All survived"}
-                    {r.tied ? " · Demo tie" : ""}
+                    {r.report?.waves.some((w) => w[2] === 6) && (
+                      <>
+                        <br />
+                        Shared victory · Equal distance and no deciding
+                        advantage.
+                      </>
+                    )}
+                    {snap?.guardians &&
+                      i >= firstWave &&
+                      r.report?.claims.some((t) => t < 20) && (
+                        <>
+                          <br />
+                          Predictions ·{" "}
+                          {r.report.claims
+                            .map((t, j) =>
+                              t < 20 ? who(j) + " " + tileName(t) : "",
+                            )
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </>
+                      )}
+                    {r.tied && !r.report ? " · Demo tie" : ""}
+                    {r.report && <FinalLog report={r.report} who={who} />}
                     {snap && <DuelLog snap={snap} index={i} who={who} />}
                   </p>
                 ))}
@@ -2166,18 +2754,32 @@ function Game() {
             {modal === "devnet" && (
               <>
                 <h2>Solana devnet</h2>
+                <div className="lastCurse">
+                  <MoonStar /> Last Curse · v4
+                </div>
                 <p>
-                  {version === 2
-                    ? "New matches use spells and sword duels. Enable quick signing for timed choices."
-                    : version === 1
-                      ? "Only Devnet v1 is live. It uses sealed bids. Play Practice for spells and sword duels."
-                      : "Checking Devnet availability…"}
+                  Six wizards. One island. Claim a seat for 0.01 test SOL. The
+                  creator pays match rent. Fees are separate.
                 </p>
                 <p>
-                  Six wallets stake 0.01 devnet SOL each. Network fees and match
-                  rent are separate. Keep this browser available until your
-                  private seed is submitted.
+                  Stay in this browser until you submit your private seed.
+                  Enable quick signing for timed choices.
                 </p>
+                {ready === null ? (
+                  <small role="status">Checking Devnet…</small>
+                ) : (
+                  !ready && (
+                    <p role="alert">
+                      Last Curse is unavailable.{" "}
+                      <button
+                        className="secondary"
+                        onClick={() => retryCheck((n) => n + 1)}
+                      >
+                        Retry connection
+                      </button>
+                    </p>
+                  )
+                )}
                 {!wallet ? (
                   <>
                     <button
@@ -2202,10 +2804,10 @@ function Game() {
                     <p>Connected · {short(wallet.publicKey)}</p>
                     <button
                       className="gold"
-                      disabled={!!busy || !version}
+                      disabled={!!busy || !ready}
                       onClick={() =>
                         task("Creating", async () =>
-                          enter(await create(wallet, version)),
+                          enter(await create(wallet)),
                         )
                       }
                     >
@@ -2226,7 +2828,7 @@ function Game() {
                             new PublicKey(match),
                             base,
                           );
-                          await c.lobby();
+                          await checkLink(c);
                           enter(c);
                         })
                       }
@@ -2258,7 +2860,7 @@ function Game() {
                   onClick={() =>
                     task("Opening spectator view", () =>
                       spectate(
-                        match || "9NZp31WVCmQN4QfRWh3wc4mTgNfzsbBzzjrvh7eMrkt7",
+                        match || "DWfaGiMxyqhgA8TVRWVtKj7XXxZCxAH99jRQwkTaQ7my",
                       ),
                     )
                   }

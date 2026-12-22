@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 type Cue =
+  | "bell"
+  | "cutBell"
+  | "answer"
+  | "pulse"
   | "fall"
   | "wind"
   | "summon"
@@ -15,6 +19,10 @@ type Cue =
   | "rune"
   | "safe";
 const phrases: Record<Cue, number[]> = {
+  bell: [],
+  cutBell: [],
+  answer: [],
+  pulse: [],
   fall: [92, 69, 46],
   wind: [130, 196, 261, 392],
   summon: [262, 392, 523, 659, 784, 988, 1175, 1568],
@@ -30,7 +38,7 @@ const phrases: Record<Cue, number[]> = {
   clash: [196, 294],
   rune: [494, 740, 988, 1480],
 };
-export function useSound(storm: boolean) {
+export function useSound(storm: boolean, quiet: boolean) {
   const ctx = useRef<AudioContext | null>(null),
     [audio, setAudio] = useState(false),
     [music, setMusic] = useState(false);
@@ -70,6 +78,41 @@ export function useSound(storm: boolean) {
   function sound(c: Cue = "choose") {
     if (!audio) return;
     const a = ctx.current;
+    if (a && (c === "bell" || c === "answer" || c === "cutBell")) {
+      const base = c === "answer" ? 442 : 294;
+      for (const [ratio, level] of [
+        [0.5, 0.3],
+        [1, 1],
+        [1.196, 0.43],
+        [1.5, 0.16],
+        [2, 0.64],
+        [2.52, 0.22],
+        [3.02, 0.23],
+        [4.15, 0.11],
+      ]) {
+        const osc = a.createOscillator(),
+          gain = a.createGain(),
+          t = a.currentTime;
+        osc.frequency.value = base * ratio;
+        const end = c === "cutBell" ? 0.72 : Math.min(5, 6 / ratio);
+        gain.gain.setValueAtTime(0, t);
+        gain.gain.linearRampToValueAtTime(0.055 * level, t + 0.008);
+        gain.gain.exponentialRampToValueAtTime(
+          c === "cutBell" ? 0.012 * level : 0.0001,
+          t + end - 0.03,
+        );
+        gain.gain.linearRampToValueAtTime(0, t + end);
+        osc.connect(gain).connect(a.destination);
+        osc.start(t);
+        osc.stop(t + end);
+      }
+      return;
+    }
+    if (c === "pulse") {
+      note(64, 0, 0.44, 0.12);
+      note(57, 0.24, 0.36, 0.085);
+      return;
+    }
     // Short swept noise for the air and the stone impact. Each buffer dies
     // with its cue, independently of the optional looping music.
     if (
@@ -121,7 +164,7 @@ export function useSound(storm: boolean) {
     );
   }
   useEffect(() => {
-    if (!music || !ctx.current) return;
+    if (!music || quiet || !ctx.current) return;
     const a = ctx.current,
       buf = a.createBuffer(1, a.sampleRate * 4, a.sampleRate),
       pcm = buf.getChannelData(0);
@@ -161,7 +204,7 @@ export function useSound(storm: boolean) {
       clearInterval(id);
       source.stop();
     };
-  }, [music, storm]);
+  }, [music, storm, quiet]);
   useEffect(
     () => () => {
       void ctx.current?.close();

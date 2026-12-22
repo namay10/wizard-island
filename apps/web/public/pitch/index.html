@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#150e1c" />
+    <title>LastCurse</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        background: #140f1b;
+        color: #fff3db;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 0;
+      }
+      body:before {
+        content: "";
+        position: fixed;
+        inset: 0;
+        background:
+          linear-gradient(#1c0d1fba, #140f1b 86%),
+          url(../story/vale.jpg) center/cover;
+        z-index: -1;
+      }
+      main {
+        margin: 0 auto;
+        max-width: 1440px;
+        padding: clamp(22px, 4vh, 60px) 4vw;
+      }
+      header,
+      .links,
+      .byline {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        flex-wrap: wrap;
+      }
+      h1,
+      h2 {
+        margin: 0;
+        font:
+          normal clamp(36px, 4vw, 62px)/1.1 Georgia,
+          serif;
+        letter-spacing: -0.035em;
+      }
+      h2 {
+        font-size: 27px;
+      }
+      p {
+        max-width: 78ch;
+        color: #ecdce9;
+        margin: 0.5rem 0 1.3rem;
+      }
+      a {
+        color: #ffda91;
+        text-underline-offset: 4px;
+      }
+      a:hover {
+        color: white;
+      }
+      .byline {
+        margin: 0 0 10px;
+        color: #ffc888;
+        font-size: 12px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.17em;
+      }
+      .play {
+        padding: 0.7rem 1.5rem;
+        border: 1px solid #fff0be;
+        background: linear-gradient(#ffe4a4, #edb566);
+        color: #2b1632;
+        border-radius: 35px;
+        text-decoration: none;
+        font-weight: 700;
+      }
+      .play:hover {
+        color: #2b1632;
+        filter: brightness(1.1);
+      }
+      .show {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(240px, 23%);
+        gap: clamp(1.4rem, 3vw, 3rem);
+        align-items: center;
+      }
+      video {
+        width: 100%;
+        display: block;
+        border-radius: 12px;
+        border: 1px solid #b08c67;
+        aspect-ratio: 16/9;
+        box-shadow: 0 16px 52px #09041299;
+        background: #120d18;
+      }
+      button {
+        display: block;
+        color: #f4e3eb;
+        text-align: left;
+        width: 100%;
+        font: inherit;
+        border: none;
+        cursor: pointer;
+        background: none;
+        border-bottom: 1px solid #ffdab122;
+        padding: 0.78rem 0;
+      }
+      button:hover,
+      button[aria-current] {
+        color: #ffdc94;
+      }
+      button[aria-current] {
+        border-color: #ffcf80;
+      }
+      button span {
+        font-variant-numeric: tabular-nums;
+        font-size: 0.84em;
+        color: #edb3b7;
+        display: inline-block;
+        width: 3.35rem;
+      }
+      a:focus-visible,
+      button:focus-visible {
+        outline: 2px solid #ffe9ac;
+        outline-offset: 4px;
+      }
+      nav h2 {
+        margin-bottom: 0.6rem;
+      }
+      .links {
+        justify-content: start;
+        gap: 1.5rem;
+        font-size: 15px;
+        margin: 1.5rem 0 2rem;
+      }
+      aside {
+        border-top: 1px solid #ffdcb533;
+        padding-top: 1.4rem;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 3rem;
+      }
+      aside p {
+        font-size: 15px;
+        line-height: 1.65;
+      }
+      @media (max-width: 940px) {
+        .show,
+        aside {
+          grid-template-columns: 1fr;
+          gap: 1rem;
+        }
+        .links {
+          gap: 1rem;
+        }
+        nav {
+          columns: 2;
+        }
+        nav h2 {
+          column-span: all;
+        }
+        button {
+          font-size: 14px;
+          break-inside: avoid;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <div class="byline">The Last Curse &nbsp; / &nbsp; Solana Devnet</div>
+          <h1>LastCurse</h1>
+        </div>
+        <a class="play" href="/">Play a round</a>
+      </header>
+      <p>
+        Would you fight for a stone that could kill you? Six wizards race for
+        treasure on a floating island. Remember where the curses lie. By the
+        end, you can use them against a rival.
+      </p>
+      <div class="show">
+        <video
+          controls
+          playsinline
+          preload="metadata"
+          poster="../story/home.jpg"
+          aria-label="LastCurse, captioned gameplay and Devnet settlement"
+        >
+          <source src="Wizard-Island.mp4" type="video/mp4" />
+          <a href="Wizard-Island.mp4">Download the captioned film</a>
+        </video>
+        <nav aria-label="Demo chapters">
+          <h2>Jump to a moment</h2>
+          <button data-time="0"><span>0:00</span>The challenge</button>
+          <button data-time="9.5"><span>0:09</span>Six seats on Devnet</button>
+          <button data-time="24.5">
+            <span>0:24</span>The owl and the duel
+          </button>
+          <button data-time="52"><span>0:52</span>Seven more powers</button>
+          <button data-time="82.5"><span>1:22</span>Collapse</button>
+          <button data-time="103.5"><span>1:43</span>The last curse</button>
+          <button data-time="118.5"><span>1:58</span>Verify the match</button>
+        </nav>
+      </div>
+      <div class="links">
+        <a href="Wizard-Island.pptx" download>Pitch deck</a>
+        <a href="Wizard-Island.mp4" download>Download demo</a>
+        <a href="Wizard-Island.srt" download>Captions</a>
+        <a href="/#DWfaGiMxyqhgA8TVRWVtKj7XXxZCxAH99jRQwkTaQ7my"
+          >Verify the replay</a
+        >
+        <a
+          href="https://explorer.solana.com/tx/3TT7y9PHzy8hGKFHwyg4VPDmH8wjFnQwoM71x7GrhGURTn81oVNRCTbppadpNsMNHp4v5xUfm4eTeY7XR7HFw2vC?cluster=devnet"
+          >Settlement on Explorer ↗</a
+        >
+      </div>
+      <aside>
+        <div>
+          <h2>How the match works</h2>
+          <p>
+            Solana holds the six deposits. A verifiable random draw and six
+            player secrets determine the board. MagicBlock’s private Ephemeral
+            Rollup handles secret moves, clues and duels. Once the match ends,
+            anyone can reconstruct the turns and check the payouts.
+          </p>
+        </div>
+        <div>
+          <h2>What you’re watching</h2>
+          <p>
+            Six automated test wallets played this seven-turn Devnet match. The
+            first player cast Sacrificial Stone in the browser. The Practice
+            chapter shows seven other powers and a social spell. We edited the
+            recording for time. All amounts are test SOL.
+          </p>
+        </div>
+      </aside>
+    </main>
+    <script>
+      const video = document.querySelector("video");
+      const chapters = [...document.querySelectorAll("[data-time]")];
+      function highlight() {
+        const current = chapters
+          .filter((c) => Number(c.dataset.time) <= video.currentTime + 0.025)
+          .at(-1);
+        for (const c of chapters) {
+          if (c === current) c.setAttribute("aria-current", "true");
+          else c.removeAttribute("aria-current");
+        }
+      }
+      for (const c of chapters)
+        c.onclick = () => {
+          video.currentTime = Number(c.dataset.time);
+          highlight();
+          video.play().catch(() => {});
+        };
+      video.addEventListener("timeupdate", highlight);
+      highlight();
+    </script>
+  </body>
+</html>

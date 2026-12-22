@@ -36,10 +36,12 @@ body {
 main {
   width: 100vw;
   height: 100dvh;
-  overflow: hidden;
+  /* Hidden overflow can still scroll when focus moves from the forecast
+     to the grid. Keep the camera, backdrop and fixed HUD on one origin. */
+  overflow: clip;
   position: relative;
   isolation: isolate;
-  background: var(--ink) url("/valley.jpg") center/cover no-repeat;
+  background: var(--ink) url("/story/vale.jpg") center/cover no-repeat;
 }
 .atmosphere,
 .world,
@@ -637,8 +639,8 @@ footer span {
 }
 .gold:hover:enabled {
   color: #361524;
+  /* A rising hit box can lose hover on its bottom edge every frame. */
   filter: brightness(1.12);
-  transform: translateY(-2px);
 }
 .gold:disabled {
   filter: saturate(0.46);
@@ -662,20 +664,6 @@ footer span {
 }
 .bar .tertiary {
   font-size: 0.8em;
-}
-.bar .next,
-.bar .session {
-  position: fixed;
-  bottom: calc(100% + 3.5rem);
-  border-radius: 14px;
-  background: var(--panel);
-}
-.bar .next {
-  right: 0;
-}
-.bar .session {
-  left: 0;
-  padding-inline: 1.3em;
 }
 .gridFrame {
   position: absolute;
@@ -909,6 +897,9 @@ footer span {
   letter-spacing: -0.03em;
   color: #ffe0a0;
   margin: 0 1rem 0.85rem 0;
+}
+.waiting h2 {
+  margin-right: 0;
 }
 .close {
   position: absolute;
@@ -1408,24 +1399,20 @@ main:has(.fireworks) .marker {
 .roster .member > svg {
   width: 1.12rem;
 }
-/* Anchor live wallet actions in the side rail to avoid covering tile targets. */
-.live .bar .session,
-.live .bar .next {
-  position: fixed;
-  left: calc(50% - min(48.6vw, 96vh));
-  right: auto;
-  width: 12.75rem;
-  min-height: 2.5rem;
-  white-space: normal;
-  font-size: 0.8rem;
-  line-height: 1.2;
-  padding: 0.4rem 0.8rem;
+/* Keep time-sensitive wallet actions beside the mode switch. The clue rail
+   can fill with six simultaneous public prophecies and owl offerings. */
+.live nav :is(.next, .session) {
+  margin-left: 0.4rem;
+  min-height: 1.95rem;
+  padding: 0.34rem 0.8rem;
+  font-size: 0.81rem;
+  color: #ffe8bc;
+  border-color: #dbad6a99;
+  background: #442843;
 }
-.live .bar .session {
-  bottom: 36vh;
-}
-.live .bar .next {
-  bottom: 42.5vh;
+.live nav .next {
+  background: linear-gradient(#ffeab2, #f5b552);
+  color: #321728;
 }
 .live .bar .instruction {
   max-width: 25rem;

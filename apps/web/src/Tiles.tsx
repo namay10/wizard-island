@@ -36,6 +36,11 @@ const radiance = paint(128, (c) => {
   c.roundRect(22, 22, 84, 84, 8);
   c.stroke();
 });
+export function waveTime(i: number, round?: SnapshotResult) {
+  const order = round?.report?.waves.findIndex((w) => w[0] === i) ?? -1;
+  return order < 0 ? fallAt(i) : 2.64 + 1.22 * order;
+}
+type SnapshotResult = import("./model.ts").Result;
 export const fallAt = (i: number) => 3.08 + (i % 4) * 0.068;
 const outline = paint(256, (c) => {
   c.lineWidth = 6;
@@ -142,6 +147,17 @@ export function Tile({
   const chosen = pick.includes(i) || dest === i || target === i;
   const backup = pick.indexOf(i) > 0;
   const show = legal.includes(i);
+  const storm = snap.arcana?.storm;
+  const finalRed = !!storm && storm.red === i;
+  const flightFocus = legal.includes(hover) ? hover : dest;
+  const attackPreview =
+    storm &&
+    snap.arcana?.step === 8 &&
+    flightFocus >= 0 &&
+    intact &&
+    ((flightFocus % 5) - (i % 5)) ** 2 +
+      (Math.floor(flightFocus / 5) - Math.floor(i / 5)) ** 2 <=
+      4;
   const group = useRef<T.Group>(null!),
     face = useRef<T.MeshStandardMaterial>(null!),
     mark = useRef<T.MeshBasicMaterial>(null!),
@@ -172,16 +188,43 @@ export function Tile({
       flight = shot.act === "flight";
     const reveal = shot.act === "reveal" && fresh;
     const beat = reduced ? 2.8 : elapsed;
-    const curse = reveal ? ease((beat - 1.5 - radius * 0.084) / 0.86) : 0;
-    const fall = red && reveal ? limit((beat - fallAt(i)) / 1.13) : 0;
+    const curse =
+      finalRed && !data.revealing
+        ? 1
+        : reveal
+          ? ease(
+              (beat -
+                (!red &&
+                snap.guardians &&
+                snap.s.phase === 3 &&
+                data.previous?.s.phase === 2
+                  ? 0.58
+                  : 1.5) -
+                radius * 0.084) /
+                0.86,
+            )
+          : 0;
+    const lastSafe = !!(
+      reveal &&
+      !red &&
+      snap.guardians &&
+      data.previous?.s.phase === 2 &&
+      snap.s.phase === 3 &&
+      !reduced
+    );
+    const fall = lastSafe
+      ? limit((beat - 1.11) / 0.83)
+      : red && reveal
+        ? limit((beat - waveTime(i, last)) / 1.13)
+        : 0;
     const depart = flight && elapsed < 2;
-    const arrival = elapsed - (opening ? 2.59 : 4.25) - radius * 0.35;
+    const arrival = elapsed - (opening ? 2.59 : 3.25) - radius * 0.35;
     const moving = opening || flight;
     const travel = !moving
       ? 0
       : depart
         ? ease((elapsed - radius * 0.096) / 1.06)
-        : 1 - ease(arrival / 1.39);
+        : 1 - ease(arrival / (opening ? 1.39 : 1.94));
     // Last round's safe choices lift away too, but only intact slabs return.
     const exists =
       intact ||
@@ -213,7 +256,8 @@ export function Tile({
         0.89 * Math.sin(travel * Math.PI);
     }
     const stable = !data.revealing && !moving && !restored;
-    const highlight = stable && (chosen || hover === i || scan);
+    const highlight =
+      stable && (chosen || hover === i || scan || !!attackPreview || finalRed);
     if (!chosen) pressed.current = -1;
     else if (pressed.current < 0) pressed.current = t;
     const touch =
@@ -227,13 +271,17 @@ export function Tile({
       (pulse.current.material as T.MeshBasicMaterial).opacity =
         (1 - ripple) * 0.96;
     }
-    const sparks =
-      red && reveal ? limit((beat - fallAt(i) + 0.33) / 1.56) : landing;
+    const sparks = lastSafe
+      ? limit((beat - 1.08) / 1.16)
+      : red && reveal
+        ? limit((beat - waveTime(i, last) + 0.33) / 1.56)
+        : landing;
     particles.current.visible = !reduced && sparks > 0 && sparks < 1;
     if (particles.current.visible) {
       particles.current.scale.setScalar(0.25 + 0.88 * sparks);
       particles.current.position.y =
-        (red ? -0.72 : 0.58) * sparks ** 2 + 0.25 * Math.sin(sparks * Math.PI);
+        (red || lastSafe ? -0.72 : 0.58) * sparks ** 2 +
+        0.25 * Math.sin(sparks * Math.PI);
       (particles.current.material as T.PointsMaterial).opacity = Math.sin(
         sparks * Math.PI,
       );
@@ -260,7 +308,13 @@ export function Tile({
     const rise = whisper
       ? ease(follow / 0.66) * (1 - ease((follow - 1.91) / 0.71)) * 0.153
       : 0;
-    const lift = hoverHeight + height.current + rise;
+    const finalLift =
+      red && reveal && snap.guardians && snap.s.phase === 3 && !reduced
+        ? ease((beat - waveTime(i, last) + 1.28) / 0.73) *
+          (1 - ease(fall)) *
+          0.46
+        : 0;
+    const lift = hoverHeight + height.current + rise + finalLift;
     levels[i] = visible ? lift : 0;
     const energy = visible ? (1 - travel) * (1 - fall) : 0;
     // Shadows stay on the fixed foundation. The light beneath each slab
@@ -269,7 +323,7 @@ export function Tile({
     glow.current.opacity = (0.47 + 0.62 * lift + 0.16 * light) * energy;
     aura.current.position.y = lift - 0.195;
     const ember =
-      red && curse > 0.1
+      (red || finalRed) && curse > 0.1
         ? "#ff2720"
         : highlight && !backup
           ? "#ffbc50"
@@ -277,7 +331,7 @@ export function Tile({
     glow.current.color.lerp(tint.set(ember), speed);
     band.current.color.lerp(
       tint.set(
-        red && curse > 0.1
+        (red || finalRed) && curse > 0.1
           ? "#ff4022"
           : highlight && !backup
             ? "#ffe4a0"

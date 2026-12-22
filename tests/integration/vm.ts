@@ -13,6 +13,8 @@ import {
   seats,
   coder,
   PROGRAM,
+  V3,
+  V4,
   commitment,
   type InstructionName,
 } from "../../packages/sdk/src/index.ts";
@@ -20,17 +22,40 @@ import { strict as assert } from "node:assert";
 
 export class MatchVM {
   readonly svm = new LiteSVM();
+  peakUnits = 0;
   readonly players = seats.map((i) =>
     Keypair.fromSeed(Buffer.alloc(32, i + 1)),
   );
   readonly secrets = seats.map((i) => Buffer.alloc(32, i + 100));
-  readonly vault = deriveVault(this.players[0].publicKey, 1n);
-  readonly arena = arenaOf(this.vault);
-  constructor(readonly version = 1) {
-    this.svm.addProgramFromFile(PROGRAM, "target/litesvm/wizard_island.so");
+  readonly vault: PublicKey;
+  readonly arena: PublicKey;
+  constructor(
+    readonly version = 1,
+    readonly program = PROGRAM,
+  ) {
+    this.vault = deriveVault(this.players[0].publicKey, 1n, program);
+    this.arena = arenaOf(this.vault, program);
+    this.svm.addProgramFromFile(
+      program,
+      program.equals(V4)
+        ? "target/v4-local/wizard_island.so"
+        : program.equals(V3)
+          ? "target/v3-local/wizard_island.so"
+          : "target/litesvm/wizard_island.so",
+    );
     for (const p of this.players) this.svm.airdrop(p.publicKey, 2_000_000_000n);
     this.call("initialize_config");
-    this.call(version === 2 ? "create_v2" : "create_match", 0, { nonce: 1n });
+    this.call(
+      version === 4
+        ? "create_v4"
+        : version === 3
+          ? "create_v3"
+          : version === 2
+            ? "create_v2"
+            : "create_match",
+      0,
+      { nonce: 1n },
+    );
   }
   read(key: PublicKey, type: string) {
     return coder.accounts.decode(
@@ -57,7 +82,7 @@ export class MatchVM {
     change?: (ix: TransactionInstruction) => void,
   ) {
     const key = this.players[i];
-    const ix = instruction(name, key.publicKey, this.vault, args);
+    const ix = instruction(name, key.publicKey, this.vault, args, this.program);
     change?.(ix);
     this.svm.expireBlockhash();
     const tx = new Transaction({
@@ -70,6 +95,7 @@ export class MatchVM {
       if (fail) return;
       throw Error(name + " " + r.toString() + " " + r.meta().logs().join("\n"));
     }
+    this.peakUnits = Math.max(this.peakUnits, Number(r.computeUnitsConsumed()));
     assert(!fail, "Expected rejection for " + name);
   }
   join(i: number, fail = false) {
@@ -89,7 +115,7 @@ export class MatchVM {
     const bytes = Buffer.alloc(size);
     encoded.copy(bytes);
     this.svm.setAccount(key, {
-      owner: PROGRAM,
+      owner: this.program,
       data: bytes,
       executable: false,
       lamports: this.svm.getAccount(key)?.lamports ?? 10000000,
@@ -115,11 +141,11 @@ export class MatchVM {
         opened: 127,
         vrf,
       },
-      this.version === 2 ? 8704 : 6144,
+      this.version >= 2 ? 8704 : 6144,
     );
     const blank = Buffer.alloc(0);
     await this.inject(
-      slotOf(this.vault, 6),
+      slotOf(this.vault, 6, this.program),
       "SecretBoard",
       {
         secrets: seats.map(() => [...Buffer.alloc(32)]),
@@ -127,11 +153,11 @@ export class MatchVM {
         pending: blank,
         history: blank,
       },
-      this.version === 2 ? 5632 : 4608,
+      this.version >= 2 ? 5632 : 4608,
     );
     for (const i of seats)
       await this.inject(
-        slotOf(this.vault, i),
+        slotOf(this.vault, i, this.program),
         "Pocket",
         {
           radar: blank,
@@ -140,7 +166,7 @@ export class MatchVM {
           session: PublicKey.default,
           expires: v.nonce,
         },
-        this.version === 2 ? 192 : 128,
+        this.version >= 2 ? 192 : 128,
       );
     this.call("submit_secret", 0, { secret: [...this.secrets[1]] }, true);
     for (const i of seats)

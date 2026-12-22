@@ -6,6 +6,8 @@ edition = "2021"
 crate-type = ["cdylib"]
 name = "wizard_island"
 [features]
+devnet-v3 = []
+devnet-v4 = []
 default = []
 cpi = ["no-entrypoint"]
 no-entrypoint = []

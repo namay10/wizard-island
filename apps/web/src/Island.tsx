@@ -4,9 +4,10 @@ import { Canvas, useFrame, useThree, useLoader } from "@react-three/fiber";
 import * as T from "three";
 import { figurine, random } from "./sculpt.ts";
 import { Sanctuary, Halo, halo as glow } from "./Sanctuary.tsx";
-import { Tile, LiftSparks, X, Z, ease, limit, fallAt } from "./Tiles.tsx";
+import { Tile, LiftSparks, X, Z, ease, limit, waveTime } from "./Tiles.tsx";
 import type { View } from "./Camera.ts";
 import { seconds, victorySeconds, type Shot } from "./Sequence.tsx";
+import { turnInfo } from "./Collapse.tsx";
 import type { Snapshot } from "./model.ts";
 import { active, seats, tiles } from "../../../packages/sdk/src/index.ts";
 
@@ -109,8 +110,16 @@ function Camera({ data, levels }: { data: SceneProps; levels: Float32Array }) {
       (h * 0.568) / depth,
       (w * 0.592) / (5 * cos + 4 * sin),
     );
-    const zoom = T.MathUtils.lerp(fit * v.zoom, h / 20.3, air);
-    const panX = v.x * (1 - air),
+    const zoom = T.MathUtils.lerp(
+      fit * v.zoom,
+      h / (data.shot.act === "flight" ? 14.6 : 20.3),
+      air,
+    );
+    const drift =
+      data.shot.act === "flight"
+        ? ease(elapsed / 1.7) * (1 - ease((elapsed - 5.7) / 1.5))
+        : 0;
+    const panX = v.x * (1 - air) + 0.135 * drift,
       panY = T.MathUtils.lerp(v.y - 0.05, 0.137, air);
     const pose = [a, b, distance, zoom, air, w, h, panX, panY]
       .map((n) => n.toFixed(4))
@@ -229,6 +238,7 @@ function Wizard({
     { snap, revealing, previous, reduced } = data;
   const isOut = !active(snap.s.alive, i),
     win = snap.s.phase === 3 && !revealing && !isOut;
+  const shifted = !revealing && snap.arcana?.step === 9;
   const fly = revealing ? previous?.s.phase === 2 : snap.s.phase === 2;
   const size = win ? 1.55 : count === 1 ? 0.88 : count < 4 ? 0.63 : 0.42;
   const shift = count === 1 ? 0 : (Math.PI * 2 * slot) / count;
@@ -238,13 +248,16 @@ function Wizard({
     const shotTime = seconds(data.shot);
     const elapsed = reduced ? 4 : revealing ? shotTime : t - start.current,
       anim = reduced ? 0 : t;
-    const x = win ? 0 : X(tile) + (count === 1 ? 0 : Math.cos(shift) * 0.27),
+    const winners = seats.filter((j) => active(snap.s.alive, j));
+    const x = win
+        ? (winners.indexOf(i) - (winners.length - 1) / 2) * 1.45
+        : X(tile) + (count === 1 ? 0 : Math.cos(shift) * 0.27),
       z = win ? 0.8 : Z(tile) + (count === 1 ? 0 : Math.sin(shift) * 0.27);
     const drop =
       1 -
       ease(
         (elapsed - (revealing && !reduced ? 0.09 * i : 0)) /
-          (revealing ? 0.83 : 0.43),
+          (shifted ? 1.24 : revealing ? 0.83 : 0.43),
       );
     if (beam.current) {
       beam.current.visible = elapsed < 0.83;
@@ -253,22 +266,28 @@ function Wizard({
     const fall = isOut
       ? reduced
         ? 0
-        : limit((elapsed - fallAt(snap.history.at(-1)!.victims[i])) / 1.13)
+        : limit(
+            (elapsed -
+              waveTime(snap.history.at(-1)!.victims[i], snap.history.at(-1))) /
+              1.13,
+          )
       : 0;
     const exit = win
       ? ease((shotTime - (victorySeconds - 0.45)) / 0.45)
       : revealing && !isOut && !reduced
-        ? ease((elapsed - 4.04) / 0.74)
+        ? ease(
+            (elapsed - ((data.shot.pace ?? data.shot.duration) - 0.76)) / 0.74,
+          )
         : 0;
     const entrance =
       data.shot.act === "flight" ? 1 - ease((shotTime - 6.1) / 0.89) : 0;
     root.current.visible =
       data.shot.act !== "recap" && entrance < 1 && fall < 1;
 
-    const origin = previous?.s.pos[i];
+    const origin = shifted ? snap.s.pos[i] : previous?.s.pos[i];
     const moving =
-      revealing &&
-      previous?.s.phase === 2 &&
+      (shifted ||
+        (revealing && previous?.s.phase === 2 && !snap.arcana?.storm)) &&
       origin !== undefined &&
       origin < 20;
     const fromX = moving ? X(origin!) - X(tile) : 0,
@@ -276,6 +295,7 @@ function Wizard({
     root.current.position.set(
       x + fromX * drop,
       (fly ? 0.36 : levels[tile] + 0.016) +
+        (shifted ? Math.sin(drop * Math.PI) * 0.48 : 0) +
         (entrance + exit) * 1.4 +
         drop * (moving ? 0.24 : revealing ? 1.8 : 0.5) -
         fall ** 2 * 1.04 +
@@ -388,12 +408,16 @@ function Wizard({
 // In Collapse a pin may be far from the stone that hit it. Show the
 // connection using the victim recorded by the engine, including seeded ties.
 function Wave({
+  delay = 2.13,
+  kind = "wave",
   tile,
   origin,
   shot,
 }: {
   tile: number;
   origin: number;
+  kind?: "wave" | "strike" | "preview";
+  delay?: number;
   shot: Shot;
 }) {
   const effect = useRef<T.Group>(null!);
@@ -404,15 +428,23 @@ function Wave({
       points.push(
         new T.Vector3(
           T.MathUtils.lerp(X(origin), X(tile), f),
-          0.09 + 0.54 * Math.sin(f * Math.PI),
+          (kind === "strike" ? 0.69 - 0.5 * f : 0.15 + 0.36 * f) +
+            0.58 * Math.sin(f * Math.PI),
           T.MathUtils.lerp(Z(origin), Z(tile), f),
         ),
       );
     }
     return new T.BufferGeometry().setFromPoints(points);
-  }, [origin, tile]);
+  }, [origin, tile, kind]);
   useFrame(() => {
-    const phase = limit((seconds(shot) - 2.13) / 1.14);
+    if (kind === "preview") {
+      effect.current.visible = true;
+      trail.setDrawRange(1, 34);
+      return;
+    }
+    const phase = limit(
+      (seconds(shot) - delay) / (kind === "strike" ? 1.42 : 1.08),
+    );
     const start = Math.floor(35 * ease((phase - 0.5) / 0.5)),
       end = Math.floor(35 * ease(phase / 0.8));
     trail.setDrawRange(start, end - start);
@@ -425,11 +457,191 @@ function Wave({
           map={glow}
           transparent
           blending={T.AdditiveBlending}
-          color="#ff4f32"
+          color={
+            kind === "strike"
+              ? "#ffcd79"
+              : kind === "preview"
+                ? "#ffafbe"
+                : "#ff4f32"
+          }
           depthWrite={false}
-          size={19}
+          size={kind === "preview" ? 5 : kind === "strike" ? 12 : 19}
         />
       </points>
+    </group>
+  );
+}
+// The last wave measures both distances before one thread burns through.
+// Use the locked world coordinates so the paths survive manual camera changes.
+function CurseThread({
+  origin,
+  tile,
+  shot,
+  hit,
+  share,
+  at,
+  offset,
+}: {
+  origin: number;
+  tile: number;
+  shot: Shot;
+  hit: boolean;
+  share: boolean;
+  at: number;
+  offset: number;
+}) {
+  const core = useRef<T.MeshBasicMaterial>(null!),
+    aura = useRef<T.MeshBasicMaterial>(null!);
+  const spark = useRef<T.Sprite>(null!);
+  const path = useMemo(() => {
+    const x = X(origin),
+      z = Z(origin),
+      u = X(tile) + offset,
+      v = Z(tile);
+    const curve = new T.QuadraticBezierCurve3(
+      new T.Vector3(x, 0.83, z),
+      new T.Vector3(
+        (x + u) * 0.5 + (v - z) * 0.16,
+        1.53,
+        (z + v) * 0.5 - (u - x) * 0.16,
+      ),
+      new T.Vector3(u, 0.69, v),
+    );
+    return curve;
+  }, [origin, tile, offset]);
+  const line = useRef<T.Mesh<T.TubeGeometry>>(null!),
+    halo = useRef<T.Mesh<T.TubeGeometry>>(null!);
+  useFrame(() => {
+    const time = seconds(shot) - at;
+    const reach = ease((time + 1.02) / 0.72),
+      fade = ease((time + (hit || share ? -0.09 : 0.37)) / 0.52);
+    const amp = (1 - fade) * reach;
+    const first = Math.floor(48 * fade),
+      last = Math.floor(48 * reach);
+    for (const mesh of [line.current, halo.current])
+      mesh.geometry.setDrawRange(first * 36, Math.max(0, last - first) * 36);
+    const golden = share && time > -0.14;
+    core.current.color.set(golden ? "#ffef95" : "#fff0cb");
+    aura.current.color.set(golden ? "#ffa526" : "#ff1733");
+    core.current.opacity = amp;
+    aura.current.opacity = amp * (0.4 + 0.11 * Math.sin(time * 18));
+    path.getPointAt(reach, spark.current.position);
+    spark.current.material.color.copy(aura.current.color);
+    spark.current.material.opacity = amp;
+    spark.current.scale.setScalar(0.59 + 0.13 * Math.sin(time * 17));
+  });
+  return (
+    <group>
+      <mesh ref={line}>
+        <tubeGeometry args={[path, 48, 0.017, 6, false]} />
+        <meshBasicMaterial
+          ref={core}
+          depthWrite={false}
+          transparent
+          toneMapped={false}
+        />
+      </mesh>
+      <mesh ref={halo}>
+        <tubeGeometry args={[path, 48, 0.052, 6, false]} />
+        <meshBasicMaterial
+          ref={aura}
+          depthWrite={false}
+          transparent
+          blending={T.AdditiveBlending}
+        />
+      </mesh>
+      <sprite ref={spark}>
+        <spriteMaterial
+          transparent
+          map={glow}
+          depthWrite={false}
+          blending={T.AdditiveBlending}
+        />
+      </sprite>
+    </group>
+  );
+}
+// Glass fragments orbit the last stone, then scatter into the curse.
+function Shards({
+  tile,
+  shot,
+  at,
+  shared,
+}: {
+  tile: number;
+  shot: Shot;
+  at: number;
+  shared: boolean;
+}) {
+  const ref = useRef<
+    T.InstancedMesh<T.OctahedronGeometry, T.MeshStandardMaterial>
+  >(null!);
+  const flare = useRef<T.Sprite>(null!);
+  const pivot = useMemo(() => new T.Object3D(), []);
+  const specs = useMemo(() => {
+    const rand = random(191);
+    return Array.from({ length: 31 }, () => ({
+      azimuth: rand() * Math.PI * 2,
+      delay: rand() * 0.31,
+      speed: 1 + rand() * 2,
+      scale: 0.012 + rand() * 0.024,
+      radius: rand() * 0.39 + 0.33,
+    }));
+  }, []);
+  useFrame(() => {
+    const t = seconds(shot) - at;
+    const mesh = ref.current;
+    flare.current.visible = mesh.visible = t > -1.35 && t < 1.12;
+    if (!mesh.visible) return;
+    const flareUp = ease((t + 1.29) / 0.92);
+    const scatter = ease((t + 0.04) / 1.11);
+    flare.current.material.opacity = flareUp * (1 - scatter) * 0.91;
+    flare.current.material.color.set(shared && t > 0 ? "#ffb439" : "#ff1c3b");
+    flare.current.scale.setScalar(
+      0.6 + 1.74 * flareUp + 0.13 * Math.sin(t * 14),
+    );
+    mesh.material.emissive.copy(flare.current.material.color);
+    for (let i = 0; i < specs.length; i++) {
+      const { azimuth, delay, speed, scale, radius } = specs[i];
+      const rise = ease((t + 1.35 - delay) / 0.87),
+        a = azimuth + speed * (t - scatter * 0.33);
+      const radiusNow = radius * (1 + scatter * 2.65);
+      const size = scale * rise * (1 - scatter);
+      pivot.position.set(
+        Math.cos(a) * radiusNow,
+        0.11 + rise * (0.39 + delay * 2) + scatter * (shared ? 0.75 : -0.44),
+        Math.sin(a) * radiusNow,
+      );
+      pivot.rotation.set(a, t * speed, Math.cos(a) * 0.5);
+      pivot.scale.set(size, size * 2.4, size);
+      pivot.updateMatrix();
+      mesh.setMatrixAt(i, pivot.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  });
+  return (
+    <group position={[X(tile), 0, Z(tile)]}>
+      <instancedMesh
+        ref={ref}
+        args={[undefined, undefined, specs.length]}
+        frustumCulled={false}
+      >
+        <octahedronGeometry args={[1]} />
+        <meshStandardMaterial
+          color="#ff715e"
+          metalness={0.35}
+          roughness={0.24}
+          emissiveIntensity={1.35}
+        />
+      </instancedMesh>
+      <sprite ref={flare} position-y={0.81}>
+        <spriteMaterial
+          transparent
+          map={glow}
+          depthWrite={false}
+          blending={T.AdditiveBlending}
+        />
+      </sprite>
     </group>
   );
 }
@@ -469,6 +681,24 @@ function World({ data }: { data: SceneProps }) {
   atlas.anisotropy = 4;
   const { snap, revealing, previous } = data;
   const levels = useMemo(() => new Float32Array(tiles.length), []);
+  const storm = snap.arcana?.storm;
+  const step = snap.arcana?.step ?? 0;
+  const current = snap.history.at(-1);
+  const finale =
+    snap.guardians &&
+    snap.s.phase === 3 &&
+    previous?.s.phase === 2 &&
+    data.shot.act === "reveal" &&
+    !data.reduced
+      ? current?.report?.waves.at(-1)
+      : undefined;
+  const endpoints = finale
+    ? seats.filter((i) => active(snap.s.alive, i) || i === finale[1])
+    : [];
+  const preview =
+    step === 9 && !revealing && storm
+      ? turnInfo(snap, data.hover >= 0 ? data.hover : data.target)
+      : undefined;
   const roles = seats.map((i) => {
     if (revealing && previous && active(previous.s.alive, i))
       return previous.s.phase === 1
@@ -478,6 +708,7 @@ function World({ data }: { data: SceneProps }) {
     if (snap.s.phase === 3 && !data.celebrating) return -1;
     if (!active(snap.s.alive, i)) return -1;
     if (i === snap.seat && data.dest >= 0) return data.dest;
+    if (snap.s.phase === 2 && storm && step >= 9) return storm.report.to[i];
     if (snap.s.phase > 1) return snap.s.pos[i];
     return i === snap.seat ? data.pick[0] : (snap.arcana?.pins[i] ?? -1);
   });
@@ -516,6 +747,32 @@ function World({ data }: { data: SceneProps }) {
         (data.shot.act === "play" || data.shot.act === "brief") && (
           <LiftSparks levels={levels} intact={snap.s.intact} />
         )}
+      {preview?.danger.map((i) => (
+        <Wave
+          key={"danger" + i}
+          kind="preview"
+          tile={preview.locations[i]}
+          origin={preview.target}
+          shot={data.shot}
+        />
+      ))}
+      {data.shot.act === "reveal" &&
+        previous?.s.phase === 2 &&
+        storm &&
+        !data.reduced &&
+        current?.assigned.map(
+          (t, i) =>
+            t < 20 && (
+              <Wave
+                key={"cast" + i}
+                kind="strike"
+                delay={0.1}
+                origin={snap.s.pos[i]}
+                tile={t}
+                shot={data.shot}
+              />
+            ),
+        )}
       {data.shot.act === "reveal" &&
         previous?.s.phase === 2 &&
         !data.reduced &&
@@ -523,19 +780,50 @@ function World({ data }: { data: SceneProps }) {
           .at(-1)
           ?.victims.map(
             (origin, i) =>
-              origin < 20 && (
+              origin < 20 &&
+              origin !== finale?.[0] && (
                 <Wave
                   key={i}
+                  delay={storm ? waveTime(origin, current) - 0.86 : 2.13}
                   origin={origin}
                   tile={snap.s.pos[i]}
                   shot={data.shot}
                 />
               ),
           )}
+      {finale && data.quality !== "Low" && (
+        <Shards
+          tile={finale[0]}
+          shot={data.shot}
+          at={waveTime(finale[0], current)}
+          shared={finale[2] === 6}
+        />
+      )}
+      {finale &&
+        endpoints.map((i, k) => (
+          <CurseThread
+            key={"thread" + i}
+            origin={finale[0]}
+            tile={snap.s.pos[i]}
+            shot={data.shot}
+            at={waveTime(finale[0], current)}
+            offset={
+              endpoints.every((j) => snap.s.pos[j] === snap.s.pos[i])
+                ? k === 0
+                  ? 0.27
+                  : -0.27
+                : 0
+            }
+            share={finale[2] === 6}
+            hit={i === finale[1]}
+          />
+        ))}
       {roles.map((tile, i) =>
         tile >= 0 && tile < 20 ? (
           <Wizard
-            key={i + "-" + tile + "-" + snap.history.length}
+            key={
+              i + "-" + tile + "-" + snap.history.length + "-" + (step === 9)
+            }
             i={i}
             tile={tile}
             levels={levels}
@@ -570,6 +858,11 @@ export default function Island(data: SceneProps) {
     <Boundary fail={data.fail}>
       <div className="world" aria-hidden="true">
         <Canvas
+          frameloop={
+            data.shot.act === "story" || data.shot.act === "restore"
+              ? "demand"
+              : "always"
+          }
           orthographic
           camera={{ near: 0.1, far: 65 }}
           gl={{

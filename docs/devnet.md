@@ -1,16 +1,40 @@
-# Wizard Island on Solana Devnet
+# Earlier Wizard Island deployments
+
+[The Last Curse v4](devnet-v4.md) is the current Devnet release. This page records v1 through v3.
+
+**Archive, 22 December 2026.** The game and CLI only offer v4 for new matches. [v2 was closed](https://explorer.solana.com/tx/4nztpgmsHP9TAznMtWmRNCiaqBznQgXqvnGmo5x5J8C7wMeWpYY6e4SZwMSejPrhaTWBPY4vHvNPaZWwKAoJB9Ud?cluster=devnet) after both its vaults settled. The expired v1 and v3 lobbies entered refunds. Keep those programs available until the original depositor claims the outstanding 0.01 test SOL in each and both vaults close. Older links support recovery and replay. All release notes below describe the earlier tests.
 
 Desktop release, 21 December 2026. Use Devnet test wallets only.
 
 The [v2 program](https://explorer.solana.com/address/22MbfTzAfm39JFeTzwWiCCC2dH9Dg59dFeu9hePVcQnL?cluster=devnet) is a separate deployment. The [deployment transaction](https://explorer.solana.com/tx/3uRBqMWYpcVnphc9U4UusjmaGsZycCifihvAvqDEdpVue4nV3g798iQVRfKzvNjQXKbM1hiU7ZgjXJrswaxm1rHd?cluster=devnet) installed the SBF v3 build. Downloading that program and comparing it byte for byte with the local build succeeded. The [v1 program](https://explorer.solana.com/address/66EmNgjmUQfFXUcrygHDKehHVfUpGnQXK4fMk7wveFzF?cluster=devnet) and its settled records remain available. The client derives accounts from the owner of the selected vault and dispatches replay by the recorded version.
 
-## Local balance change
+## Opt-in Collapse trial · 21 December 2026
 
-The local Practice build and newly initialized boards in the updated v2 source start each wizard with 2 credits. The deployed build described here and its existing replays start with 3. Spell costs, survival income and the cap are unchanged.
+[Program v3](https://explorer.solana.com/address/A3k2aBuhVmJTxRY5euwoCWFLFMErRNdfdbWa313AqBzG?cluster=devnet) · [Deployment](https://explorer.solana.com/tx/gvsHgRq1Ntn1jpVJ4Q4AHNzkWo1kNtH9tgEVENz1ueeuwfj5BLafYRgqxC1CefmoyHNdXHLvxv2D3iW25ydubnn?cluster=devnet)
+
+The downloaded v3 program matched the local SBF v3 file byte for byte. Its SHA-256 is `29265e32c9b66a40f8da1913a46961d5b05c407e1356d9d88c861de941ba6e1d`. The Practice WASM for this review has SHA-256 `078f21920f444fb8c74ea4e340434ea48bed75b35db1461411d0c8609d8cdf35`.
+
+The trial used its own v3 configuration and rollup addresses. The verifier follows the program and version recorded by each vault.
+
+Each player starts with 2 credits. Only Landing pays survival income. The live trial uses Final duel. Final escape is a Practice comparison. Keep a keeper running for timely advances. Both the keeper and players use the program's authoritative turn and stage. A session expires on chain after 660 seconds. The SDK stops using it after 650 seconds and resumes with the wallet. Re-enable quick signing for a new session.
+
+| What changes in v3 | Wire format |
+| --- | --- |
+| Move and Smash | Steps 8 and 9. Use 12 seconds for Move, 2 seconds of reveal and 18 seconds for Smash. Action 10 carries a single tile number, or 20 for Hold in Smash. |
+| Final duel | Steps 10/11, 12/13, 14/15. Even steps signal left or right in 5 seconds. Odd steps keep or flip in 3 seconds. Each exchange has its own step so stale actions cannot enter the next one. |
+| Arena | Same 8,704-byte allocation. The 220-byte public state extends the 125-byte v2 view with the tie order, previous Hold mask, public report, pending outcome and duel. Each completed turn adds 105 bytes, including a 43-byte report with positions, five possible waves, finalists, exchanges, timeouts and public claims. |
+| Pocket | Same 192-byte allocation. A 54-byte v2 receipt is followed by step, private choice and one 7-byte personal spell record per completed Landing. |
+| SecretBoard | Same 5,632-byte allocation. Private match, pending actions and clue history. Disclosure uses the 233-byte opening prefix and 220 bytes per turn. Collapse records reuse the otherwise unused Landing fields for timeouts and exchange decisions. |
+
+Run `bash scripts/build-v3.sh` and `V3_RELEASE=1 node --import tsx --test tests/integration/v3.test.ts` to check the separately addressed VM program. The initial deployment script refuses to upgrade an occupied address. A maintainer needs the original ignored signing files to manage this deployment.
+
+## Classic v2 balance change
+
+The local Practice build and newly initialized boards in the updated v2 source start each wizard with 2 credits. The deployed v2 build and its existing replays start with 3. Spell costs, survival income and the cap are unchanged.
 
 New v2 boards write a single opening balance byte (2) before the first turn in private history. That puts the first disclosed turn at offset 233. Existing boards continue at offset 232. The verifier checks the length and the balance marker before replaying either ledger. The public turn view, private receipt, 220-byte turn records and v1 layout stay unchanged.
 
-## Six-wallet acceptance
+## Classic v2 six-wallet acceptance
 
 Each run used six local test keypairs, six separate deposits, a fresh VRF result and a delegated MagicBlock private arena. The two fixtures contain only closed, publicly disclosed Vault and Arena accounts. Each match paid out 60,000,000 lamports in total. Every seat claimed, including zero entitlements. Both closed with zero liability.
 
@@ -46,19 +70,10 @@ The [v1 protocol](protocol.md) describes historical sealed bidding and the origi
 
 ## Reproduce
 
-Run from the repository root. The first group verifies existing records. The second creates a fresh game and spends test funds on rent, fees and deposits.
+From the project root, verify the historical records or run the fixture tests. See [v4 instructions](devnet-v4.md) for new matches.
 
 ```sh
 npm run cli -- verify 9NZp31WVCmQN4QfRWh3wc4mTgNfzsbBzzjrvh7eMrkt7
 npm run cli -- verify D2NZhpwoscL9e9Le1M3PPnCTor4yntzhEoZYTf2wREwQ
 npm test
 ```
-
-```sh
-SESSION_TEST=1 npm run cli -- demo-v2
-KEEPER_TEST=1 OFFLINE_SEAT=5 npm run cli -- demo-v2
-```
-
-For recovery, append the existing vault address to the same demo command. Keep the original wallet directory. For human matches run `npm run keeper -- <vault-address>` on a trusted host. The keeper uses the selected fee payer. No always-on service is provisioned by this repository. The chat relay is a separate, same-origin web service.
-
-Only the program maintainer needs `bash scripts/deploy-v2.sh`. Build and test first. The script checks the cluster, the pinned address and IDL, uses the ignored v2 program and buffer keypairs and compares the downloaded program with the local artifact.

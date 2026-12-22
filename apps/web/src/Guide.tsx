@@ -18,6 +18,7 @@ export function Guide({
   help,
   mode,
   essential,
+  persistent = false,
   animated,
 }: {
   message: string;
@@ -25,14 +26,16 @@ export function Guide({
   help: () => void;
   mode: string;
   essential: boolean;
+  persistent?: boolean;
   animated: boolean;
 }) {
   const [show, setShow] = useState(true);
   useEffect(() => {
     setShow(true);
+    if (persistent) return;
     const timeout = setTimeout(() => setShow(false), 5400);
     return () => clearTimeout(timeout);
-  }, [message]);
+  }, [message, persistent]);
   if (mode === "Hidden") return null;
   return (
     <button className="guide" aria-label="Ask Lyra how to play" onClick={help}>

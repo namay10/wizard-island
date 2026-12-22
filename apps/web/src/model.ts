@@ -1,9 +1,15 @@
+import {
+  report3,
+  TURN3,
+  type Report,
+} from "../../../packages/sdk/src/collapse.ts";
+import { seconds } from "../../../packages/sdk/src/v2.ts";
 import { PublicKey, Connection } from "@solana/web3.js";
 import {
   Client,
-  PROGRAM,
-  LEGACY,
-  pda,
+  V4,
+  coder,
+  STAKE,
   DEVNET,
   account,
   deriveVault,
@@ -23,7 +29,7 @@ import {
 import { verify } from "../../../packages/verifier/src/index.ts";
 import { Buffer } from "buffer";
 export type GameState = ReturnType<typeof state>;
-export type Result = ReturnType<typeof outcome>;
+export type Result = ReturnType<typeof outcome> & { report?: Report };
 export type Radar = ReturnType<typeof radar>;
 export type Clash = {
   primary: number[];
@@ -39,8 +45,10 @@ export type Prompt = {
   fallback: number;
 };
 export type Snapshot = {
+  guardians?: boolean;
   arcana?: Arcana;
   practice?: {
+    scenario?: number;
     cap: number;
     price: number;
     hands: number[];
@@ -88,24 +96,38 @@ export class Practice {
   history: Result[] = [];
   clashes: Clash[] = [];
   deadline = 0;
-  constructor(private engine: Wasm) {}
-  static async start() {
+  constructor(
+    private engine: Wasm,
+    private mode: number,
+  ) {}
+  static async start(mode = 0) {
     const res = await WebAssembly.instantiate(
-      await (await fetch("/practice.wasm?v=arcana4")).arrayBuffer(),
+      await (await fetch("/practice.wasm?v=guardians4")).arrayBuffer(),
       {},
     );
-    const game = new Practice(res.instance.exports as unknown as Wasm);
-    game.run(0, crypto.getRandomValues(new Uint8Array(32)));
+    const game = new Practice(res.instance.exports as unknown as Wasm, mode);
+    game.run(mode, crypto.getRandomValues(new Uint8Array(32)));
     return game;
   }
   run(op: number, data: Uint8Array) {
+    const prior = this.bytes()[33],
+      oldStep = this.bytes()[277];
     const ptr = this.engine.buffer();
-    new Uint8Array(this.engine.memory.buffer, ptr, 32).set(data);
+    const input = new Uint8Array(this.engine.memory.buffer, ptr, 32);
+    input.fill(255);
+    input.set(data);
     if (this.engine.play_v2(op)) throw Error("This move is unavailable");
     const bytes = this.bytes();
-    const extra = bytes[277] === 7;
-    if (!bytes[161] && !extra && op >= 2 && op <= 7) {
-      this.history = [...this.history, outcome(bytes.subarray(115, 153))];
+    const step = bytes[277],
+      advanced = prior > 0 && bytes[33] > prior;
+    if (advanced) {
+      this.history = [
+        ...this.history,
+        {
+          ...outcome(bytes.subarray(115, 153)),
+          report: report3(bytes.subarray(640, 683)),
+        },
+      ];
       this.clashes = [
         ...this.clashes,
         {
@@ -116,14 +138,25 @@ export class Practice {
         },
       ];
     }
-    if (op <= 7 && !bytes[161])
-      this.deadline = Date.now() + (extra ? 10000 : 30000);
+    if (!prior || advanced || step !== oldStep) {
+      const pause =
+        advanced || !prior
+          ? 0
+          : step === 9
+            ? 2
+            : step === 10
+              ? 5
+              : step > 10
+                ? 1
+                : 0;
+      this.deadline = Date.now() + 1000 * (seconds(step) + pause);
+    }
     return this.read();
   }
   private bytes() {
     // The first 161 bytes retain the original state, clue, outcome and final
     // colours. The extension holds the Practice prompt and public duel record.
-    return Buffer.from(this.engine.memory.buffer, this.engine.buffer(), 380);
+    return Buffer.from(this.engine.memory.buffer, this.engine.buffer(), 704);
   }
   read(): Snapshot {
     const bytes = this.bytes();
@@ -142,9 +175,14 @@ export class Practice {
         : undefined;
     return {
       s,
+      guardians: bytes[683] === 1,
       history: this.history,
-      arcana: viewV2(bytes.subarray(201, 326), bytes.subarray(326, 380)),
+      arcana: viewV2(
+        Buffer.concat([bytes.subarray(201, 326), bytes.subarray(384, 479)]),
+        bytes.subarray(481, 481 + bytes[480]),
+      ),
       practice: {
+        scenario: this.mode >= 17 ? this.mode : undefined,
         cap: bytes[200],
         price: bytes[199],
         hands: [...bytes.subarray(169, 175)],
@@ -170,20 +208,43 @@ export class Practice {
 export const base = new Connection(DEVNET, "confirmed");
 export const short = (key: PublicKey | string) =>
   String(key).slice(0, 4) + "…" + String(key).slice(-4);
-export async function availableV2() {
-  return !!(await base.getAccountInfo(pda("config")))?.owner.equals(PROGRAM);
+export async function v4Ready() {
+  const config = PublicKey.findProgramAddressSync(
+    [Buffer.from("config")],
+    V4,
+  )[0];
+  const [program, data] = await base.getMultipleAccountsInfo([V4, config]);
+  if (!program?.executable || !data?.owner.equals(V4)) return false;
+  const rules = coder.accounts.decode("GameConfig", data.data);
+  return (
+    rules.version === 4 &&
+    rules.demo_ties === false &&
+    Number(rules.stake) === STAKE
+  );
 }
-export async function create(wallet: Wallet, version = 2) {
+export async function create(wallet: Wallet) {
   const nonce = crypto.getRandomValues(new BigUint64Array(1))[0];
-  const program = version === 2 ? PROGRAM : LEGACY;
   const c = new Client(
     wallet,
-    deriveVault(wallet.publicKey, nonce, program),
+    deriveVault(wallet.publicKey, nonce, V4),
     base,
-    program,
+    V4,
   );
-  await c.l1(version === 2 ? "create_v2" : "create_match", { nonce });
+  await c.l1("create_v4", { nonce });
   return c;
+}
+// Only a recorded result or a refund may be opened from an earlier link.
+export async function checkLink(c: Client) {
+  const v = await c.lobby();
+  if (
+    !(c.program.equals(V4) && v.version === 4) &&
+    v.stage !== 7 &&
+    v.stage !== 5 &&
+    v.stage !== 6
+  )
+    throw Error(
+      "This match used retired rules. Create a Last Curse match on Devnet.",
+    );
 }
 export function secret(c: Client, create: boolean) {
   const name = "wi:v1:" + c.vault + ":" + c.key;
@@ -222,17 +283,27 @@ export async function readLive(
   const [g, parallelPocket, drift] = await Promise.all([
     c.game(onBase),
     delegatedLobby && seat >= 0 ? pocket() : undefined,
-    !onBase && v.version === 2 ? c.rollupDrift() : 0,
+    !onBase && v.version >= 2 ? c.rollupDrift() : 0,
   ]);
   let snap: Snapshot | undefined;
   if (g.state.length) {
     const s = state(g.state),
       history: Result[] = [];
-    const modern = g.version === 2,
+    const modern = g.version >= 2,
       clashes: Clash[] = [];
     let receipt: Uint8Array | undefined;
-    for (let i = 0; i < g.outcomes.length; i += modern ? 62 : 38) {
-      history.push(outcome(g.outcomes.subarray(i, i + 38)));
+    for (
+      let i = 0;
+      i < g.outcomes.length;
+      i += g.version >= 3 ? TURN3 : modern ? 62 : 38
+    ) {
+      history.push({
+        ...outcome(g.outcomes.subarray(i, i + 38)),
+        report:
+          g.version >= 3
+            ? report3(g.outcomes.subarray(i + 62, i + TURN3))
+            : undefined,
+      });
       if (modern)
         clashes.push(decodeClash(g.outcomes.subarray(i + 38, i + 62)));
     }
@@ -261,6 +332,7 @@ export async function readLive(
     )
       s.credits[seat] -= 2;
     snap = {
+      guardians: g.version === 4,
       arcana,
       practice: arcana
         ? { hands: arcana.hands, cap: 5, price: 2, clashes }
@@ -341,13 +413,19 @@ export function nextStep(
   return null;
 }
 export async function discover() {
-  const records = await Promise.all(
-    [PROGRAM, LEGACY].map((id) =>
-      base.getProgramAccounts(id, {
-        filters: [{ dataSize: 576 }, { memcmp: { offset: 49, bytes: "1" } }],
-      }),
-    ),
-  );
-  return records.flat().map((r) => r.pubkey);
+  const records = await base.getProgramAccounts(V4, {
+    filters: [{ dataSize: 576 }, { memcmp: { offset: 49, bytes: "1" } }],
+  });
+  return records
+    .filter(({ account }) => {
+      const v = coder.accounts.decode("Vault", account.data);
+      return (
+        v.version === 4 &&
+        v.stage === 0 &&
+        v.count < 6 &&
+        Number(v.deadline) * 1000 > Date.now()
+      );
+    })
+    .map((r) => r.pubkey);
 }
 export const verifyLive = (c: Client) => verify(base, c.vault);

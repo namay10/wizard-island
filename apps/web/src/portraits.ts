@@ -322,11 +322,12 @@ function paint(now: number) {
     x: number;
     y: number;
   }[] = [];
-  let portrait = 0;
+  let portrait = 0,
+    large = 0;
   for (const [canvas, a] of actors) {
     const big = a.actor.guide || a.actor.victory;
     const size = big ? 384 : 128;
-    const x = big ? (a.actor.victory ? 384 : 0) : portrait++ * 128;
+    const x = big ? large++ * size : portrait++ * size;
     const y = big ? 0 : 384;
     a.model.visible = a.advance(
       now / 1000,
@@ -339,6 +340,12 @@ function paint(now: number) {
     slots.push({ ctx: a.ctx, size, x, y });
   }
   if (!slots.length) return;
+  const width = Math.max(768, large * 384, portrait * 128);
+  if (camera.right !== width || renderer.domElement.width !== width) {
+    camera.right = width;
+    camera.updateProjectionMatrix();
+    renderer.setSize(width, 512, false);
+  }
   renderer.render(scene, camera);
   for (const { ctx, size, x, y } of slots) {
     ctx.clearRect(0, 0, size, size);

@@ -22,6 +22,8 @@ test("the settled devnet fixtures cover the ten acceptance scenarios", () => {
     const raw = JSON.parse(readFileSync("tests/fixtures/" + file, "utf8"));
     const v = coder.accounts.decode("Vault", Buffer.from(raw.vault, "base64"));
     const g = coder.accounts.decode("Arena", Buffer.from(raw.arena, "base64"));
+    // This evidence matrix relies on the original 165-byte bidding records.
+    if (g.version !== 1) continue;
     if (g.phase === 5) {
       if (v.claimed === 63 && v.due.every((x: any) => Number(x) === STAKE))
         seen.add("refund");
@@ -206,4 +208,74 @@ test("Practice rejects stale or illegal decisions without changing the clock sta
   play(5, [4], false);
   play(5, [20], false);
   assert.equal(play(5, [255])[115], 10);
+});
+
+test("Practice v4 finishes 2,048 timeout games, including forced detonations and shared outcomes", async () => {
+  const module = await WebAssembly.compile(
+    readFileSync("apps/web/public/practice.wasm"),
+  );
+  let collapse = 0,
+    shared = 0,
+    automatic = 0,
+    landingTies = 0,
+    longest = 0;
+  for (let seed = 0; seed < 2048; seed++) {
+    const engine = (await WebAssembly.instantiate(module))
+      .exports as unknown as {
+      buffer(): number;
+      play_v2(op: number): number;
+      memory: WebAssembly.Memory;
+    };
+    const bytes = () => Buffer.from(engine.memory.buffer, engine.buffer(), 704);
+    bytes().fill(0, 0, 32).writeUInt32LE(seed, 0);
+    assert.equal(engine.play_v2(0), 0);
+    assert.equal(bytes()[683], 1);
+    let entered = false;
+    for (let step = 0; bytes()[32] !== 3; step++) {
+      assert(step < 128, "timeout loop on seed " + seed);
+      const view = bytes(),
+        phase = view[32],
+        op = view[277];
+      if (phase === 2) {
+        entered = true;
+        assert(op === 8 || op === 9, "unexpected legacy duel");
+      }
+      // Seat zero lets its clock expire. The five practice bots play normally.
+      view.fill(255, 0, 32);
+      assert.equal(
+        engine.play_v2(op <= 2 ? 3 : op),
+        0,
+        "stalled on seed " + seed,
+      );
+      if (phase === 2 && op === 9) {
+        const data = bytes(),
+          round = outcome(data.subarray(115, 153));
+        for (let k = 0; k < 5; k++) {
+          const tile = data[646 + k * 3],
+            reason = data[648 + k * 3];
+          if (tile < 20 && !round.assigned.includes(tile)) automatic++;
+          if (reason === 7) landingTies++;
+        }
+      }
+    }
+    const result = state(bytes().subarray(32, 108));
+    const winners = intactTiles(result.alive);
+    assert(winners.length === 1 || winners.length === 2);
+    assert.equal(result.pot, 0);
+    assert.equal(
+      result.earned.reduce((sum, value) => sum + value, 0),
+      6 * STAKE,
+    );
+    if (winners.length === 2) shared++;
+    if (entered) collapse++;
+    longest = Math.max(longest, result.turn - 1);
+  }
+  assert(collapse > shared && shared > 0 && automatic > 0 && landingTies > 0);
+  console.log("Practice timeout sample", {
+    collapse,
+    shared,
+    automatic,
+    landingTies,
+    longest,
+  });
 });
