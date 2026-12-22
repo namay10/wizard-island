@@ -1,0 +1,155 @@
+1
+00:00:00,000 --> 00:00:02,000
+Lyra’s island is falling.
+
+2
+00:00:02,000 --> 00:00:04,500
+Five curses bind her home.
+
+3
+00:00:04,500 --> 00:00:07,500
+Six wizards arrive seeking treasure.
+
+4
+00:00:07,500 --> 00:00:12,500
+Six test wallets deposit 0.01 SOL each into one vault.
+
+5
+00:00:12,500 --> 00:00:16,000
+We lock the roster and request a verifiable random draw.
+
+6
+00:00:16,000 --> 00:00:19,500
+MagicBlock keeps the board and pending moves private.
+
+7
+00:00:19,500 --> 00:00:22,500
+Grey is safe. Green pays treasure. Red knocks you out.
+
+8
+00:00:22,500 --> 00:00:25,500
+Three powers. Two credits. Which spell would you cast?
+
+9
+00:00:25,500 --> 00:00:29,500
+I offer B2, C2 and C3. The owl rules out B2 in private.
+
+10
+00:00:29,500 --> 00:00:33,000
+I ask the table who wants C2. Chat uses a wallet signature.
+
+11
+00:00:33,000 --> 00:00:36,500
+I lock C2 and rank C3 and C1 as backups.
+
+12
+00:00:36,500 --> 00:00:39,000
+Rowan wants C2 too. Retreat or duel?
+
+13
+00:00:39,000 --> 00:00:42,000
+I commit Excalibur. Each sword works only once.
+
+14
+00:00:42,000 --> 00:00:46,500
+Two Excaliburs! Rune two beats mine. I land on C3.
+
+15
+00:00:46,500 --> 00:00:50,000
+C3 is green, but nobody fell. The pot is still empty.
+
+16
+00:00:50,000 --> 00:00:53,500
+Inspect a stone, then choose what to tell your rivals.
+
+17
+00:00:53,500 --> 00:00:57,000
+Violet prophecies can deceive. Will the others believe you?
+
+18
+00:00:57,000 --> 00:01:01,500
+Offer three stones. The owl discards one, favouring red.
+
+19
+00:01:01,500 --> 00:01:05,500
+Sense whether a 2 × 2 region contains a curse.
+
+20
+00:01:05,500 --> 00:01:09,500
+Ask whether one stone is grey.
+
+21
+00:01:09,500 --> 00:01:14,000
+Learn two colours. Avoid both stones this round.
+
+22
+00:01:14,000 --> 00:01:18,000
+Plant now. Survive to learn a green location next round.
+
+23
+00:01:18,000 --> 00:01:22,000
+Ask a broken stone about neighbours of its colour.
+
+24
+00:01:22,000 --> 00:01:27,500
+Ten extra seconds. See rival pins, then seal your choice.
+
+25
+00:01:27,500 --> 00:01:31,000
+Send a rival a comet. A little magic between decisions.
+
+26
+00:01:31,000 --> 00:01:35,000
+Back in our match, three of us fall. Sage takes the pot.
+
+27
+00:01:35,000 --> 00:01:38,000
+Ember retreats onto red. Only Sage and Zephyr remain.
+
+28
+00:01:38,000 --> 00:01:42,000
+Too few safe stones. Now you can turn a curse into a weapon.
+
+29
+00:01:42,000 --> 00:01:46,000
+Move in secret. See everyone’s position. Then choose a strike.
+
+30
+00:01:46,000 --> 00:01:49,000
+Both spend a credit to Hold. Next turn they must strike.
+
+31
+00:01:49,000 --> 00:01:52,000
+Both hit C4. Grey crumbles. Two stones remain.
+
+32
+00:01:52,000 --> 00:01:55,500
+Both hover on B4. One marked D4 as red. One marked E4.
+
+33
+00:01:55,500 --> 00:01:58,500
+D4 is the last safe stone. E4 hides the final curse.
+
+34
+00:01:58,500 --> 00:02:02,000
+Sage predicted E4 correctly and wins the final tie.
+
+35
+00:02:02,000 --> 00:02:07,000
+Sage restores the island. The match returns to Solana.
+
+36
+00:02:07,000 --> 00:02:10,500
+Sage claims 0.06 test SOL, including the original stake.
+
+37
+00:02:10,500 --> 00:02:14,500
+All six claims cleared. Anyone can verify all seven turns.
+
+38
+00:02:14,500 --> 00:02:17,500
+Check the swords, the backups and every broken stone.
+
+39
+00:02:17,500 --> 00:02:21,500
+Your next choice could save the island.
